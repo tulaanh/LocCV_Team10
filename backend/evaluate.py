@@ -1,0 +1,66 @@
+"""Evaluate REAL Gemini responses on the synthetic dataset, resumably."""
+import asyncio
+import hashlib
+import json
+from datetime import datetime, timezone
+from itertools import combinations
+
+from .ai import PROMPT_VERSION, GeminiAnalyzer, safe_error, validate_evidence, weighted_score
+from .config import ROOT, Settings
+from .demo_data import generate
+from .files import extract_text
+
+
+def metrics(records):
+    expected, compared, correct = 0, 0, 0
+    for left, right in combinations(records, 2):
+        if left["job"] != right["job"] or left["expectedRank"] == right["expectedRank"]:
+            continue
+        expected += 1
+        if left.get("score") is None or right.get("score") is None:
+            continue
+        compared += 1
+        if (left["expectedRank"] - right["expectedRank"]) * (left["score"] - right["score"]) < 0:
+            correct += 1
+    accuracy = correct / compared if compared else None
+    return {"expectedPairs": expected, "evaluatedPairs": compared, "correctPairs": correct,
+            "pairwiseAccuracy": accuracy, "coverage": compared / expected if expected else 0,
+            "processedCVs": len(records),
+            "targetMet": bool(len(records) == 15 and all(row.get("score") is not None for row in records)
+                              and expected and expected == compared and accuracy is not None and accuracy >= 0.8)}
+
+
+async def evaluate():
+    settings = Settings()
+    if not settings.gemini_api_key:
+        raise SystemExit("GEMINI_API_KEY is missing. Live evaluation has NOT been run; no scores were fabricated.")
+    directory = ROOT / "artifacts" / "synthetic"
+    jobs = generate(directory)
+    output = ROOT / "artifacts" / "evaluation.json"
+    previous = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {"records": []}
+    records = []
+    analyzer = GeminiAnalyzer(settings)
+    for job in jobs:
+        for cv in job["cvs"]:
+            text = extract_text((directory / cv["filename"]).read_bytes(), cv["filename"])
+            key = hashlib.sha256(json.dumps([text, job["snapshot"], settings.gemini_model, PROMPT_VERSION], sort_keys=True).encode()).hexdigest()
+            cached = next((row for row in previous["records"] if row.get("cacheKey") == key and row.get("score") is not None), None)
+            row = cached or {"job": job["id"], "cv": cv["id"], "expectedRank": cv["expectedRank"], "cacheKey": key}
+            if not cached:
+                try:
+                    async with asyncio.timeout(settings.ai_timeout):
+                        result = validate_evidence(await analyzer.analyze(text, job["snapshot"], settings.gemini_model), text)
+                    row.update(score=weighted_score(result, job["snapshot"]["weights"]), result=result.model_dump())
+                except Exception as error:
+                    row.update(score=None, error=safe_error(error))
+                await asyncio.sleep(settings.ai_interval)
+            records.append(row)
+            report = {"mode": "live-gemini", "synthetic": True, "model": settings.gemini_model, "promptVersion": PROMPT_VERSION,
+                      "updatedAt": datetime.now(timezone.utc).isoformat(), "records": records, "metrics": metrics(records)}
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(metrics(records), indent=2))
+    print(f"Saved real evaluation results: {output}")
+
+
+if __name__ == "__main__":
+    asyncio.run(evaluate())

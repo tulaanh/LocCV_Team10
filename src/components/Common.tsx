@@ -1,0 +1,206 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { useAuth } from "../auth";
+import type { Job, Page } from "../types";
+
+export function Logo() {
+  return (
+    <span className="logo">
+      LOC<span>CV</span>
+      <i>.</i>
+    </span>
+  );
+}
+export function Header() {
+  const { user, logout } = useAuth();
+  return (
+    <header className="topbar">
+      <div className="top-inner">
+        <a href="#/" className="brand-link" aria-label="LOCCV trang chủ">
+          <Logo />
+        </a>
+        <nav aria-label="Điều hướng chính">
+          <a href="#/">Việc làm</a>
+          {user?.role === "candidate" && (
+            <>
+              <a href="#/history">Hồ sơ đã nộp</a>
+              <a href="#/saved">Tin đã lưu</a>
+            </>
+          )}
+          {user?.role === "recruiter" && (
+            <a href="#/recruiter">Quản lý tuyển dụng</a>
+          )}
+        </nav>
+        <div className="account">
+          {user ? (
+            <>
+              <a className="account-name" href="#/profile">
+                {user.name || user.email}
+              </a>
+              <button
+                onClick={() => {
+                  void logout().catch((error) => window.alert(error.message));
+                }}
+              >
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <>
+              <a href="#/login">Đăng nhập</a>
+              <a className="text-button" href="#/register">
+                Đăng ký
+              </a>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
+export function ErrorNotice({ message }: { message: string }) {
+  return message ? (
+    <p className="notice" role="alert">
+      {message}
+    </p>
+  ) : null;
+}
+export function Loading() {
+  return (
+    <div className="empty" role="status">
+      Đang tải dữ liệu…
+    </div>
+  );
+}
+export function Pager({
+  data,
+  onPage,
+}: {
+  data: Pick<Page<unknown>, "page" | "pageSize" | "total">;
+  onPage: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  return (
+    <div className="pager">
+      <button disabled={data.page <= 1} onClick={() => onPage(data.page - 1)}>
+        ← Trước
+      </button>
+      <span>
+        Trang {data.page}/{pages} · {data.total} kết quả
+      </span>
+      <button
+        disabled={data.page >= pages}
+        onClick={() => onPage(data.page + 1)}
+      >
+        Sau →
+      </button>
+    </div>
+  );
+}
+export function JobCard({ job }: { job: Job }) {
+  return (
+    <a className="job-card" href={`#/jobs/${job.id}`}>
+      <div className="job-top">
+        <div className="company-mark" style={{ background: job.color }}>
+          {job.mark}
+        </div>
+        <div>
+          <h3>{job.title}</h3>
+          <p>{job.company}</p>
+        </div>
+        <span className="job-arrow">↗</span>
+      </div>
+      <div className="job-meta">
+        <span>{job.salary}</span>
+        <span>{job.location}</span>
+      </div>
+      <div className="job-bottom">
+        <span>{job.category}</span>
+        <span>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+      </div>
+    </a>
+  );
+}
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog.current?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+      if (event.key !== "Tab" || !dialog.current) return;
+      const controls = Array.from(
+        dialog.current.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]",
+        ),
+      );
+      const first = controls[0],
+        last = controls[controls.length - 1];
+      if (!first) {
+        event.preventDefault();
+        return;
+      }
+      if (
+        event.shiftKey &&
+        (document.activeElement === first ||
+          document.activeElement === dialog.current)
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (document.activeElement === last ||
+          document.activeElement === dialog.current)
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", keyboard);
+    return () => {
+      document.removeEventListener("keydown", keyboard);
+      document.body.style.overflow = overflow;
+      before?.focus();
+    };
+  }, []);
+  return (
+    <div
+      className="apply-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="apply-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabIndex={-1}
+        ref={dialog}
+      >
+        <header className="apply-header">
+          <h2 id="modal-title">{title}</h2>
+          <button
+            className="apply-close"
+            aria-label="Đóng cửa sổ"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}

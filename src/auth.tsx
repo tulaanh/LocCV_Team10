@@ -1,0 +1,103 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import type { Session } from "@supabase/supabase-js";
+import { api, authClient } from "./lib/api";
+import type { User } from "./types";
+
+type Auth = {
+  user: User | null;
+  loading: boolean;
+  error: string;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+};
+const Context = createContext<Auth | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const refresh = useCallback(async () => {
+    setUser(await api<User>("/me"));
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    let unsubscribe = () => {};
+    authClient()
+      .then(async (client) => {
+        if (!alive) return;
+        if (!client) {
+          setSession(null);
+          return;
+        }
+        const { data: subscription } = client.auth.onAuthStateChange(
+          (_event, next) => {
+            if (alive) setSession(next);
+          },
+        );
+        unsubscribe = () => subscription.subscription.unsubscribe();
+        const { data, error: sessionError } = await client.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (alive) setSession(data.session);
+      })
+      .catch((reason) => {
+        if (alive) {
+          setError(reason.message);
+          setSession(null);
+        }
+      });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+  useEffect(() => {
+    if (session === undefined) return;
+    let alive = true;
+    setUser(null);
+    if (!session) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    api<User>("/me")
+      .then((next) => {
+        if (alive) setUser(next);
+      })
+      .catch((reason) => {
+        if (alive) setError(reason.message);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [session]);
+  async function logout() {
+    const client = await authClient();
+    const response = await client?.auth.signOut();
+    if (response?.error) throw response.error;
+    setUser(null);
+    window.location.hash = "#/";
+  }
+  return (
+    <Context.Provider value={{ user, loading, error, refresh, logout }}>
+      {children}
+    </Context.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(Context);
+  if (!context) throw new Error("AuthProvider missing");
+  return context;
+}

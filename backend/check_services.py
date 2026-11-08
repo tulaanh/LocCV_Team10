@@ -1,0 +1,51 @@
+"""Explicit service preflight; --setup-storage creates a private CV bucket."""
+import argparse
+import asyncio
+
+import httpx
+from sqlalchemy import text
+
+from .ai import GeminiAnalyzer, safe_error
+from .config import Settings
+from .database import make_database
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--setup-storage", action="store_true")
+    parser.add_argument("--test-ai", action="store_true", help="Makes one Gemini request with fictional data")
+    args = parser.parse_args()
+    settings = Settings()
+    missing = [name for name, value in {"SUPABASE_URL": settings.supabase_url, "SUPABASE_ANON_KEY": settings.supabase_anon_key, "SUPABASE_SERVICE_ROLE_KEY": settings.supabase_service_role_key}.items() if not value]
+    if missing:
+        raise SystemExit("Missing configuration: " + ", ".join(missing))
+    engine, _ = make_database(settings.database_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1 FROM jobs LIMIT 1"))
+        print("Database schema: OK")
+        with httpx.Client(base_url=settings.supabase_url, headers={"apikey": settings.supabase_service_role_key, "Authorization": f"Bearer {settings.supabase_service_role_key}"}, timeout=20) as client:
+            response = client.get(f"/storage/v1/bucket/{settings.cv_bucket}")
+            if response.status_code in (400, 404) and args.setup_storage:
+                response = client.post("/storage/v1/bucket", json={"id": settings.cv_bucket, "name": settings.cv_bucket, "public": False, "file_size_limit": 5 * 1024 * 1024,
+                    "allowed_mime_types": ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]})
+                if not response.is_success:
+                    raise SystemExit("Could not create private CV bucket. Check Storage permissions.")
+                response = client.get(f"/storage/v1/bucket/{settings.cv_bucket}")
+            if not response.is_success or response.json().get("public") is not False:
+                raise SystemExit("CV bucket missing or public. Create a PRIVATE bucket before continuing.")
+            print("Private CV bucket: OK")
+        if args.test_ai:
+            if not settings.gemini_api_key:
+                raise SystemExit("GEMINI_API_KEY is missing.")
+            asyncio.run(GeminiAnalyzer(settings).analyze("Fictional applicant: React developer with two years of web experience.", {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.gemini_model))
+            print("Gemini structured response: OK")
+    except Exception:
+        # Never print provider exceptions or connection strings containing credentials.
+        raise SystemExit("Preflight failed. Check service settings and permissions; no secrets logged.") from None
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

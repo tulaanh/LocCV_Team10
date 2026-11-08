@@ -1,0 +1,15 @@
+.git
+.venv
+node_modules
+dist
+.env
+.env.*
+*.db
+**/__pycache__
+.pytest_cache
+artifacts
+test-results
+playwright-report
+backend/tests
+e2e
+.github

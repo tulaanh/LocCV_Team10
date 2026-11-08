@@ -1,43 +1,88 @@
-"""API tìm kiếm việc làm mẫu cho giao diện LOCCV."""
+"""LOCCV application factory. No demo auth or AI fallback in production."""
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Query, HTTPException
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
-app = FastAPI(title="LOCCV demo API")
-
-JOBS = [
-    {"id": "marketing-tong-hop", "title": "Chuyên viên Marketing tổng hợp", "company": "Công ty mẫu An Nhiên", "category": "Marketing", "location": "Hà Nội", "salary": "12 - 18 triệu", "mark": "AN", "color": "#eaf4ff"},
-    {"id": "frontend-react", "title": "Lập trình viên Frontend React", "company": "Công ty mẫu Công nghệ Việt", "category": "Công nghệ thông tin", "location": "Hồ Chí Minh", "salary": "15 - 25 triệu", "mark": "V", "color": "#e6f6ef"},
-    {"id": "nhan-vien-kinh-doanh", "title": "Nhân viên kinh doanh", "company": "Công ty mẫu Đại Dương", "category": "Kinh doanh", "location": "Hà Nội", "salary": "10 - 20 triệu", "mark": "DD", "color": "#fff3e1"},
-    {"id": "chuyen-vien-tuyen-dung", "title": "Chuyên viên tuyển dụng", "company": "Công ty mẫu Bình Minh", "category": "Nhân sự", "location": "Đà Nẵng", "salary": "10 - 15 triệu", "mark": "BM", "color": "#fff0e8"},
-    {"id": "ke-toan-tong-hop", "title": "Kế toán tổng hợp", "company": "Công ty mẫu Thành Công", "category": "Kế toán", "location": "Hồ Chí Minh", "salary": "12 - 16 triệu", "mark": "TC", "color": "#eff0ff"},
-    {"id": "thiet-ke-do-hoa", "title": "Thiết kế đồ họa", "company": "Công ty mẫu Sáng Tạo", "category": "Thiết kế", "location": "Hà Nội", "salary": "12 - 18 triệu", "mark": "ST", "color": "#fceefa"},
-    {"id": "cham-soc-khach-hang", "title": "Chuyên viên chăm sóc khách hàng", "company": "Công ty mẫu Mặt Trời", "category": "Kinh doanh", "location": "Đà Nẵng", "salary": "9 - 14 triệu", "mark": "MT", "color": "#fff3e1"},
-    {"id": "hanh-chinh-nhan-su", "title": "Nhân viên hành chính nhân sự", "company": "Công ty mẫu Phương Nam", "category": "Nhân sự", "location": "Hồ Chí Minh", "salary": "10 - 14 triệu", "mark": "PN", "color": "#eaf4ff"},
-    {"id": "noi-dung-so", "title": "Chuyên viên nội dung số", "company": "Công ty mẫu Mây Xanh", "category": "Marketing", "location": "Hà Nội", "salary": "10 - 16 triệu", "mark": "MX", "color": "#e6f6ef"},
-]
+from .ai import AnalysisWorker, GeminiAnalyzer
+from .config import ROOT, Settings
+from .database import make_database
+from .files import SupabaseStorage
+from .middleware import BodyLimitMiddleware
+from .routes import applications, cvs, jobs, profiles
 
 
-@app.get("/api/jobs")
-def search_jobs(q: str = Query(default="", max_length=100), location: str = "Tất cả địa điểm"):
-    keyword = q.strip().casefold()
-    return [
-        job for job in JOBS
-        if (location == "Tất cả địa điểm" or job["location"] == location)
-        and (not keyword or keyword in " ".join((job["title"], job["company"], job["category"])).casefold())
-    ]
+def create_app(settings=None):
+    settings = settings or Settings()
+    settings.validate()
+    engine, sessions = make_database(settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        worker_task = None
+        if settings.worker_enabled:
+            app.state.worker = AnalysisWorker(sessions, app.state.analyzer, settings)
+            worker_task = asyncio.create_task(app.state.worker.run())
+        yield
+        if worker_task:
+            worker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker_task
+        engine.dispose()
+
+    app = FastAPI(title="LOCCV API", version="2.0.0", lifespan=lifespan)
+    app.add_middleware(BodyLimitMiddleware)
+    app.state.settings, app.state.engine, app.state.sessions = settings, engine, sessions
+    app.state.storage = SupabaseStorage(settings)
+    app.state.analyzer = GeminiAnalyzer(settings)
+
+    @app.middleware("http")
+    async def request_limits(request: Request, call_next):
+        length = request.headers.get("content-length")
+        if length:
+            try:
+                if int(length) > 52 * 1024 * 1024:
+                    return JSONResponse({"detail": "Yêu cầu vượt giới hạn 52 MB."}, status_code=413)
+            except ValueError:
+                return JSONResponse({"detail": "Content-Length không hợp lệ."}, status_code=400)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if request.url.path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/config")
+    def public_config():
+        return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
+                "configured": bool(settings.supabase_url and settings.supabase_anon_key)}
+
+    @app.get("/api/health")
+    def health():
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1 FROM jobs LIMIT 1"))
+        except Exception:
+            return JSONResponse({"status": "unavailable", "database": False}, status_code=503)
+        return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key), "aiConfigured": bool(settings.gemini_api_key)}
+
+    for router in [profiles.router, jobs.router, cvs.router, applications.router]:
+        app.include_router(router)
+
+    dist = ROOT / "dist"
+    if (dist / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/")
+    def index():
+        if not (dist / "index.html").exists():
+            return JSONResponse({"detail": "Chạy npm run build hoặc dùng Vite cho môi trường phát triển."}, status_code=503)
+        return FileResponse(dist / "index.html")
+
+    return app
 
 
-@app.get("/api/jobs/{job_id}")
-def get_job(job_id: str):
-    job = next ( (item for item in JOBS if item["id"] == job_id), None)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy việc làm")
-    return {
-        **job,
-        "description": [f"Thực hiện các công việc thuộc lĩnh vực {job['category']} theo kế hoạch của nhóm.", "Phối hợp với các bộ phận liên quan và báo cáo tiến độ công việc."],
-        "requirements": ["Có kiến thức phù hợp với vị trí ứng tuyển.", "Chủ động trong công việc, giao tiếp và làm việc nhóm tốt."],
-        "benefits": ["Thu nhập theo thỏa thuận và năng lực.", "Được hướng dẫn công việc và có cơ hội phát triển kỹ năng."],
-        "workingHours": "Toàn thời gian, từ thứ Hai đến thứ Sáu",
-        "experience": "Theo yêu cầu vị trí",
-        "companyInfo": "Doanh nghiệp mẫu thuộc dữ liệu minh họa của LOCCV.",
-    }
+app = create_app()
