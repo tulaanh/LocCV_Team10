@@ -17,6 +17,36 @@ async function login(page: Page, role: 'candidate' | 'recruiter') {
   await expect(page.getByRole('button', {name: 'Đăng xuất'})).toBeVisible();
 }
 
+test('candidate enters text CV and retries after an application error on mobile', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await login(page, 'candidate');
+  await page.goto('/#/jobs/frontend-react');
+  await page.getByRole('button', {name: 'Ứng tuyển ngay'}).click();
+  await page.getByRole('radio', {name: 'Nhập nội dung CV'}).check();
+  const text = page.getByRole('textbox', {name: /Nội dung CV/});
+  await text.fill('Quá ngắn');
+  await page.getByRole('checkbox', {name: /Tôi đồng ý/}).check();
+  await page.getByRole('button', {name: 'Nộp hồ sơ ứng tuyển'}).click();
+  await expect(page.getByText('Nội dung CV phải có từ 30 đến 30.000 ký tự.')).toBeVisible();
+  await text.fill('Ứng viên có kinh nghiệm React, TypeScript và kiểm thử giao diện web.');
+  await page.getByRole('checkbox', {name: /Tôi cho phép/}).check();
+  let uploads = 0;
+  page.on('request', request => { if (request.url().endsWith('/api/cvs/text')) uploads++; });
+  let attempts = 0;
+  await page.route('**/api/jobs/frontend-react/applications', async route => {
+    attempts++;
+    if (attempts === 1) await route.fulfill({status: 503, json: {detail: 'Vui lòng thử lại.'}});
+    else await route.fulfill({status: 201, json: {id: 'test-application'}});
+  });
+  await page.getByRole('button', {name: 'Nộp hồ sơ ứng tuyển'}).click();
+  await expect(page.getByText('Vui lòng thử lại.')).toBeVisible();
+  await expect(text).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', {name: 'Nộp hồ sơ ứng tuyển'}).click();
+  await expect(page.getByRole('heading', {name: 'Đã gửi hồ sơ ứng tuyển'})).toBeVisible();
+  expect(uploads).toBe(1);
+});
+
 test('candidate uploads, applies, sees history and saves a job', async ({page}) => {
   await login(page, 'candidate');
   await page.goto('/#/jobs/frontend-react');

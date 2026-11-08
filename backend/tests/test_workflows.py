@@ -44,6 +44,36 @@ def test_auth_and_ownership(client, job, cv, job_body):
     assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService"}
 
 
+@pytest.mark.parametrize("text", ["", "  ", "a" * 29, "a" * 30001, "\x00" * 30])
+def test_text_cv_rejects_invalid_content(client, app, text):
+    assert client.post("/api/cvs/text", headers=headers(), json={"text": text}).status_code == 422
+    assert not app.state.storage.objects
+
+
+def test_text_cv_application_storage_and_permissions(client, app, job):
+    text = "Ứng viên React với kinh nghiệm TypeScript và phát triển ứng dụng."
+    response = client.post("/api/cvs/text", headers=headers(), json={"text": f"  {text}  "})
+    assert response.status_code == 201, response.text
+    cv = response.json()
+    assert cv["filename"] == "CV-van-ban.txt"
+    assert list(app.state.storage.objects.values()) == [(text.encode("utf-8"), "text/plain; charset=utf-8")]
+    assert client.get("/api/cvs", headers=headers()).json()["items"][0]["id"] == cv["id"]
+    assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers()).status_code == 200
+    assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other")).status_code == 403
+    assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 403
+    apply(client, job, cv)
+    assert process(app)
+    assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 200
+    assert client.delete(f"/api/cvs/{cv['id']}", headers=headers()).status_code == 409
+    assert client.post("/api/cvs/text", headers=headers("recruiter"), json={"text": text}).status_code == 403
+
+
+def test_delete_unlinked_text_cv(client, app):
+    cv = client.post("/api/cvs/text", headers=headers(), json={"text": "a" * 30000}).json()
+    assert client.delete(f"/api/cvs/{cv['id']}", headers=headers()).status_code == 200
+    assert not app.state.storage.objects
+
+
 def test_apply_analyze_permissions_cache_and_revision(client, app, job, cv, job_body):
     application = apply(client, job, cv)
     assert process(app)

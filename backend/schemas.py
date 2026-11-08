@@ -59,6 +59,10 @@ class ApplicationInput(Input):
     aiConsent: bool = False
 
 
+class CVTextInput(Input):
+    text: str = Field(min_length=30, max_length=30000)
+
+
 class StatusInput(Input):
     status: Literal["received", "reviewing", "shortlisted", "rejected"]
 

@@ -109,3 +109,14 @@ def store_upload(upload: UploadFile, user_id: str, storage) -> CV:
     storage.put(path, content, MIME[PurePosixPath(filename).suffix.lower()])
     # Hash extracted content: ZIP timestamps/metadata must not invalidate DOCX caches.
     return CV(id=cv_id, owner_id=user_id, filename=filename, storage_path=path, content_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(), text=text)
+
+
+def store_text(text: str, user_id: str, storage) -> CV:
+    text = text.replace("\x00", "").strip()
+    if len(text) < 30 or len(text) > MAX_TEXT:
+        raise HTTPException(422, "Nội dung CV phải có từ 30 đến 30.000 ký tự.")
+    cv_id = uid()
+    path = f"{user_id}/{cv_id}.txt"
+    content = text.encode("utf-8")
+    storage.put(path, content, "text/plain; charset=utf-8")
+    return CV(id=cv_id, owner_id=user_id, filename="CV-van-ban.txt", storage_path=path, content_hash=hashlib.sha256(content).hexdigest(), text=text)

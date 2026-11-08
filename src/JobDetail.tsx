@@ -175,6 +175,8 @@ function ApplyForm({ job }: { job: Job }) {
   const {aiService} = useAuth();
   const [file, setFile] = useState<File | null>(null),
     [cv, setCV] = useState<CV | null>(null);
+  const [cvMethod, setCVMethod] = useState<"file" | "text">("file"),
+    [cvText, setCVText] = useState("");
   const [cover, setCover] = useState(""),
     [agreed, setAgreed] = useState(false),
     [ai, setAI] = useState(false);
@@ -184,14 +186,21 @@ function ApplyForm({ job }: { job: Job }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    if (!file) {
-      setError("Vui lòng chọn CV.");
-      return;
-    }
-    const invalid = validateCV(file);
-    if (invalid) {
-      setError(invalid);
-      return;
+    if (!cv) {
+      if (cvMethod === "file") {
+        if (!file) {
+          setError("Vui lòng chọn CV.");
+          return;
+        }
+        const invalid = validateCV(file);
+        if (invalid) {
+          setError(invalid);
+          return;
+        }
+      } else if (Array.from(cvText.replace(/\0/g, "").trim()).length < 30) {
+        setError("Nội dung CV phải có từ 30 đến 30.000 ký tự.");
+        return;
+      }
     }
     if (!agreed) {
       setError("Cần đồng ý gửi hồ sơ cho nhà tuyển dụng.");
@@ -201,9 +210,13 @@ function ApplyForm({ job }: { job: Job }) {
     try {
       let uploaded = cv;
       if (!uploaded) {
-        const form = new FormData();
-        form.append("file", file);
-        uploaded = await api<CV>("/cvs", { method: "POST", body: form });
+        if (cvMethod === "text") {
+          uploaded = await api<CV>("/cvs/text", json("POST", { text: cvText }));
+        } else {
+          const form = new FormData();
+          form.append("file", file!);
+          uploaded = await api<CV>("/cvs", { method: "POST", body: form });
+        }
         setCV(uploaded);
       }
       await api<Application>(
@@ -234,23 +247,35 @@ function ApplyForm({ job }: { job: Job }) {
     );
   return (
     <form className="stack-form" onSubmit={submit}>
-      <p className="muted">
-        PDF có văn bản hoặc DOCX · tối đa 5 MB, 50 trang PDF và 30.000 ký tự.
-        Chưa hỗ trợ DOC hoặc PDF scan.
-      </p>
-      <label>
-        Chọn CV
-        <input
-          type="file"
-          accept=".pdf,.docx"
-          required
-          disabled={busy || !!cv}
-          onChange={(event) => {
-            setFile(event.target.files?.[0] || null);
-            setError("");
-          }}
-        />
-      </label>
+      <fieldset disabled={busy || !!cv}>
+        <legend>Phương thức nhập CV</legend>
+        <label className="check-row">
+          <input type="radio" name="cvMethod" checked={cvMethod === "file"} onChange={() => { setCVMethod("file"); setError(""); }} />
+          Tải file CV
+        </label>
+        <label className="check-row">
+          <input type="radio" name="cvMethod" checked={cvMethod === "text"} onChange={() => { setCVMethod("text"); setError(""); }} />
+          Nhập nội dung CV
+        </label>
+      </fieldset>
+      {cvMethod === "file" ? (
+        <>
+          <p className="muted">PDF có văn bản hoặc DOCX · tối đa 5 MB, 50 trang PDF và 30.000 ký tự. Chưa hỗ trợ DOC hoặc PDF scan.</p>
+          <label>
+            Chọn CV
+            <input type="file" accept=".pdf,.docx" required disabled={busy || !!cv}
+              onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); }} />
+          </label>
+        </>
+      ) : (
+        <label>
+          Nội dung CV
+          <textarea required disabled={busy || !!cv} value={cvText} rows={8}
+            onChange={(event) => { setCVText(Array.from(event.target.value).slice(0, 30000).join("")); setError(""); }}
+            placeholder="Nhập kinh nghiệm, kỹ năng và học vấn của bạn" />
+          <small>{Array.from(cvText).length}/30.000 ký tự · Tối thiểu 30 ký tự</small>
+        </label>
+      )}
       {cv && (
         <p className="muted">
           CV đã được lưu. Nếu gửi chưa thành công, bạn có thể thử lại.

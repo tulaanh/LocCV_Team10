@@ -94,7 +94,7 @@ textarea:focus-visible {
   font-size: 12px;
   font-weight: 600;
 }
-.stack-form input:not([type="checkbox"]),
+.stack-form input:not([type="checkbox"]):not([type="radio"]),
 .stack-form select,
 .stack-form textarea,
 .auth-card select {
@@ -131,6 +131,9 @@ textarea:focus-visible {
   border: 1px solid #dce7df;
   border-radius: 8px;
   padding: 16px;
+}
+.stack-form fieldset .check-row + .check-row {
+  margin-top: 12px;
 }
 .stack-form legend {
   font-size: 12px;
