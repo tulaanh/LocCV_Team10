@@ -38,7 +38,9 @@ def analysis_data(analysis, revision, candidate_name=None):
         "id": analysis.id, "applicationId": analysis.application_id, "candidateName": candidate_name, "status": analysis.status,
         "revision": analysis.revision, "stale": analysis.revision != revision,
         "score": analysis.score, "result": analysis.result, "error": analysis.error,
-        "model": analysis.model, "promptVersion": analysis.prompt_version,
+        "model": analysis.model.split(":", 2)[-1] if analysis.model.startswith("nine_router:") else analysis.model,
+        "provider": "nine_router" if analysis.model.startswith("nine_router:") else "gemini",
+        "promptVersion": analysis.prompt_version,
         "updatedAt": timestamp(analysis.updated_at),
     }
 

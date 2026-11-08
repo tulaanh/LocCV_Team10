@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from itertools import combinations
 
-from .ai import PROMPT_VERSION, GeminiAnalyzer, safe_error, validate_evidence, weighted_score
+from .ai import PROMPT_VERSION, make_analyzer, safe_error, validate_evidence, weighted_score
 from .config import ROOT, Settings
 from .demo_data import generate
 from .files import extract_text
@@ -32,30 +32,30 @@ def metrics(records):
 
 async def evaluate():
     settings = Settings()
-    if not settings.gemini_api_key:
-        raise SystemExit("GEMINI_API_KEY is missing. Live evaluation has NOT been run; no scores were fabricated.")
+    if not settings.ai_configured:
+        raise SystemExit("AI provider configuration is missing. Live evaluation has NOT been run; no scores were fabricated.")
     directory = ROOT / "artifacts" / "synthetic"
     jobs = generate(directory)
     output = ROOT / "artifacts" / "evaluation.json"
     previous = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {"records": []}
     records = []
-    analyzer = GeminiAnalyzer(settings)
+    analyzer = make_analyzer(settings)
     for job in jobs:
         for cv in job["cvs"]:
             text = extract_text((directory / cv["filename"]).read_bytes(), cv["filename"])
-            key = hashlib.sha256(json.dumps([text, job["snapshot"], settings.gemini_model, PROMPT_VERSION], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([text, job["snapshot"], settings.analysis_model, PROMPT_VERSION], sort_keys=True).encode()).hexdigest()
             cached = next((row for row in previous["records"] if row.get("cacheKey") == key and row.get("score") is not None), None)
             row = cached or {"job": job["id"], "cv": cv["id"], "expectedRank": cv["expectedRank"], "cacheKey": key}
             if not cached:
                 try:
                     async with asyncio.timeout(settings.ai_timeout):
-                        result = validate_evidence(await analyzer.analyze(text, job["snapshot"], settings.gemini_model), text)
+                        result = validate_evidence(await analyzer.analyze(text, job["snapshot"], settings.analysis_model), text)
                     row.update(score=weighted_score(result, job["snapshot"]["weights"]), result=result.model_dump())
                 except Exception as error:
                     row.update(score=None, error=safe_error(error))
                 await asyncio.sleep(settings.ai_interval)
             records.append(row)
-            report = {"mode": "live-gemini", "synthetic": True, "model": settings.gemini_model, "promptVersion": PROMPT_VERSION,
+            report = {"mode": f"live-{settings.ai_provider}", "synthetic": True, "model": settings.ai_model, "providerIdentity": settings.analysis_model, "promptVersion": PROMPT_VERSION,
                       "updatedAt": datetime.now(timezone.utc).isoformat(), "records": records, "metrics": metrics(records)}
             output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(metrics(records), indent=2))

@@ -41,7 +41,7 @@ def test_auth_and_ownership(client, job, cv, job_body):
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other")).status_code == 403
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 403
     assert client.get("/api/cvs", headers=headers("other")).json()["total"] == 0
-    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured"}
+    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService"}
 
 
 def test_apply_analyze_permissions_cache_and_revision(client, app, job, cv, job_body):

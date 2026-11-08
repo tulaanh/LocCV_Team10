@@ -7,13 +7,14 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { api, authClient } from "./lib/api";
+import { api, authClient, publicConfig } from "./lib/api";
 import type { User } from "./types";
 
 type Auth = {
   user: User | null;
   loading: boolean;
   error: string;
+  aiService: string;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -24,6 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [aiService, setAIService] = useState("dịch vụ AI");
   const refresh = useCallback(async () => {
     setUser(await api<User>("/me"));
   }, []);
@@ -32,7 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsubscribe = () => {};
     authClient()
       .then(async (client) => {
+        const config = await publicConfig();
         if (!alive) return;
+        setAIService(config.aiService || "dịch vụ AI");
         if (!client) {
           setSession(null);
           return;
@@ -90,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.hash = "#/";
   }
   return (
-    <Context.Provider value={{ user, loading, error, refresh, logout }}>
+    <Context.Provider value={{ user, loading, error, aiService, refresh, logout }}>
       {children}
     </Context.Provider>
   );

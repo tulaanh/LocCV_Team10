@@ -1,4 +1,4 @@
-"""Gemini adapter and a durable single-process analysis queue."""
+"""Gemini/NineRouter adapters and a durable single-process analysis queue."""
 import asyncio
 import hashlib
 import json
@@ -79,18 +79,106 @@ class GeminiAnalyzer:
             client.close()
 
 
+def strict_result_schema():
+    schema = AIResult.model_json_schema()
+
+    def close_objects(value):
+        if isinstance(value, dict):
+            if value.get("type") == "object":
+                value["additionalProperties"] = False
+            for child in value.values():
+                close_objects(child)
+        elif isinstance(value, list):
+            for child in value:
+                close_objects(child)
+
+    close_objects(schema)
+    return schema
+
+
+class NineRouterAnalyzer:
+    def __init__(self, settings):
+        self.settings = settings
+
+    async def analyze(self, text, snapshot, model):
+        if not self.settings.nine_router_api_key:
+            raise AnalysisFailure("Chưa cấu hình NINE_ROUTER_API_KEY.")
+        if model.startswith("nine_router:"):
+            if model != self.settings.analysis_model:
+                raise AnalysisFailure("Cấu hình AI đã thay đổi; cần tạo yêu cầu phân tích mới.")
+            model = self.settings.ai_model
+        schema = strict_result_schema()
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT + "\nChỉ trả về một JSON object đúng JSON Schema sau, không thêm Markdown:\n" + json.dumps(schema, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps({"job": snapshot, "cv": text}, ensure_ascii=False)},
+            ],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "cv_match", "strict": True, "schema": schema}},
+            "stream": False,
+            "max_tokens": 4096,
+        }
+        # No redirects: the configured credential must not travel to another origin.
+        async with httpx.AsyncClient(timeout=self.settings.ai_timeout, follow_redirects=False) as client:
+            response = await client.post(
+                self.settings.nine_router_base_url + "/chat/completions",
+                headers={"Authorization": f"Bearer {self.settings.nine_router_api_key}"},
+                json=payload,
+            )
+            # Some upstreams behind a combo support JSON objects but not native JSON Schema.
+            # Only retry this explicit unsupported-format response, never auth/quota errors.
+            if response.status_code in (400, 422):
+                try:
+                    error = response.json().get("error", {})
+                    message = str(error.get("message", "")).lower() if isinstance(error, dict) else ""
+                    unsupported = any(word in message for word in ("unsupported", "not supported", "not support"))
+                    if unsupported and any(word in message for word in ("response_format", "json_schema")):
+                        payload["response_format"] = {"type": "json_object"}
+                        response = await client.post(
+                            self.settings.nine_router_base_url + "/chat/completions",
+                            headers={"Authorization": f"Bearer {self.settings.nine_router_api_key}"},
+                            json=payload,
+                        )
+                except (ValueError, AttributeError):
+                    pass
+            response.raise_for_status()
+            try:
+                choice = response.json()["choices"][0]
+                if choice.get("finish_reason") in ("length", "content_filter"):
+                    raise ValueError("Incomplete AI response")
+                content = choice["message"]["content"]
+                if not isinstance(content, str) or not content.strip():
+                    raise ValueError("Missing AI content")
+                content = content.strip()
+                if content.startswith("```") and content.endswith("```"):
+                    content = content.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+                return AIResult.model_validate_json(content)
+            except (KeyError, IndexError, TypeError):
+                raise ValueError("Invalid chat completion response") from None
+
+
+def make_analyzer(settings):
+    return NineRouterAnalyzer(settings) if settings.ai_provider == "nine_router" else GeminiAnalyzer(settings)
+
+
 class AnalysisFailure(Exception):
     pass
+
+
+def error_code(error):
+    return error.response.status_code if isinstance(error, httpx.HTTPStatusError) else getattr(error, "code", None)
 
 
 def safe_error(error):
     if isinstance(error, AnalysisFailure):
         return str(error)
-    code = getattr(error, "code", None)
+    code = error_code(error)
+    if code in (401, 403):
+        return "Dịch vụ AI từ chối truy cập. Kiểm tra API key và quyền sử dụng model."
     if code == 429:
-        return "Gemini hết hạn mức hoặc đang giới hạn lượt gọi. Vui lòng thử lại sau."
+        return "Dịch vụ AI hết hạn mức hoặc đang giới hạn lượt gọi. Vui lòng thử lại sau."
     if isinstance(error, (TimeoutError, httpx.TimeoutException)):
-        return "Gemini quá thời gian phản hồi. Vui lòng thử lại."
+        return "Dịch vụ AI quá thời gian phản hồi. Vui lòng thử lại."
     if isinstance(error, (ValidationError, ValueError)):
         return "Kết quả AI không hợp lệ hoặc thiếu bằng chứng. Vui lòng thử lại."
     return "Không phân tích được CV. Kiểm tra cấu hình dịch vụ và thử lại."
@@ -142,7 +230,7 @@ class AnalysisWorker:
     async def _run_once(self):
         self.recover()
         with self.sessions() as db:
-            task = db.scalar(select(Analysis).where(Analysis.status == "pending").order_by(Analysis.created_at).limit(1))
+            task = db.scalar(select(Analysis).where(Analysis.status == "pending", Analysis.model == self.settings.analysis_model).order_by(Analysis.created_at).limit(1))
             if not task:
                 return False
             lease_seconds = self.settings.ai_timeout * 3 + max(self.settings.ai_interval, 4) * 2 + 60
@@ -171,7 +259,7 @@ class AnalysisWorker:
                 raise
             except Exception as error:
                 failure = safe_error(error)
-                transient = getattr(error, "code", None) in (429, 500, 502, 503, 504) or isinstance(error, (TimeoutError, httpx.RequestError))
+                transient = error_code(error) in (429, 500, 502, 503, 504) or isinstance(error, (TimeoutError, httpx.RequestError))
                 if not transient or attempt == 2:
                     break
                 await asyncio.sleep(max(self.settings.ai_interval, 2 ** (attempt + 1)))

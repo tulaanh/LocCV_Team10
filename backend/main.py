@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .ai import AnalysisWorker, GeminiAnalyzer
+from .ai import AnalysisWorker, make_analyzer
 from .config import ROOT, Settings
 from .database import make_database
 from .files import SupabaseStorage
@@ -37,7 +37,7 @@ def create_app(settings=None):
     app.add_middleware(BodyLimitMiddleware)
     app.state.settings, app.state.engine, app.state.sessions = settings, engine, sessions
     app.state.storage = SupabaseStorage(settings)
-    app.state.analyzer = GeminiAnalyzer(settings)
+    app.state.analyzer = make_analyzer(settings)
 
     @app.middleware("http")
     async def request_limits(request: Request, call_next):
@@ -56,18 +56,22 @@ def create_app(settings=None):
         return response
 
     @app.get("/api/config")
-    def public_config():
+    def public_config(request: Request):
+        settings = request.app.state.settings
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
-                "configured": bool(settings.supabase_url and settings.supabase_anon_key)}
+                "configured": bool(settings.supabase_url and settings.supabase_anon_key),
+                "aiService": "NineRouter" if settings.ai_provider == "nine_router" else "Gemini"}
 
     @app.get("/api/health")
-    def health():
+    def health(request: Request):
+        settings = request.app.state.settings
         try:
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1 FROM jobs LIMIT 1"))
         except Exception:
             return JSONResponse({"status": "unavailable", "database": False}, status_code=503)
-        return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key), "aiConfigured": bool(settings.gemini_api_key)}
+        return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key),
+                "aiConfigured": settings.ai_configured, "aiProvider": settings.ai_provider, "aiModel": settings.ai_model}
 
     for router in [profiles.router, jobs.router, cvs.router, applications.router]:
         app.include_router(router)

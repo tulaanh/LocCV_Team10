@@ -172,6 +172,7 @@ function DetailList({ title, items }: { title: string; items: string[] }) {
 }
 
 function ApplyForm({ job }: { job: Job }) {
+  const {aiService} = useAuth();
   const [file, setFile] = useState<File | null>(null),
     [cv, setCV] = useState<CV | null>(null);
   const [cover, setCover] = useState(""),
@@ -223,7 +224,7 @@ function ApplyForm({ job }: { job: Job }) {
         <h3>Đã gửi hồ sơ ứng tuyển</h3>
         <p>
           {ai
-            ? "Hồ sơ đang chờ Gemini phân tích."
+            ? `Hồ sơ đang chờ ${aiService} phân tích.`
             : "Hồ sơ sẽ được nhà tuyển dụng xem xét thủ công."}
         </p>
         <a className="primary" href="#/history">
@@ -272,7 +273,7 @@ function ApplyForm({ job }: { job: Job }) {
           onChange={(event) => setAI(event.target.checked)}
         />
         <span>
-          Tôi cho phép gửi nội dung CV đến Gemini để đối chiếu với yêu cầu tuyển
+          Tôi cho phép gửi nội dung CV đến {aiService} để đối chiếu với yêu cầu tuyển
           dụng.
         </span>
       </label>

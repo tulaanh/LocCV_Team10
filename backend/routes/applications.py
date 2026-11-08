@@ -22,14 +22,14 @@ def enqueue(db, application, job, settings):
     if not application.ai_consent:
         return None
     cv = db.get(CV, application.cv_id)
-    key = cache_key(cv, job, settings.gemini_model)
+    key = cache_key(cv, job, settings.analysis_model)
     task = db.scalar(select(Analysis).where(Analysis.application_id == application.id, Analysis.cache_key == key))
     if task:
         if task.status == "failed":
             task.status, task.error, task.attempts, task.updated_at = "pending", None, 0, now()
         return task
     task = Analysis(application_id=application.id, job_id=job.id, revision=job.revision, cache_key=key,
-                    model=settings.gemini_model, prompt_version=PROMPT_VERSION, snapshot=job_snapshot(job))
+                    model=settings.analysis_model, prompt_version=PROMPT_VERSION, snapshot=job_snapshot(job))
     cached = db.scalar(select(Analysis).where(Analysis.cache_key == key, Analysis.status == "completed").limit(1))
     if cached:
         task.status, task.score, task.result = "completed", cached.score, cached.result
@@ -134,7 +134,7 @@ def start_analyses(job_id: str, body: AnalysisInput, request: Request, user=Depe
 
 def ranked_tasks(db, job, settings):
     rows = db.scalars(select(Analysis).where(Analysis.job_id == job.id, Analysis.revision == job.revision,
-                                           Analysis.model == settings.gemini_model, Analysis.prompt_version == PROMPT_VERSION)).all()
+                                           Analysis.model == settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION)).all()
     rows.sort(key=lambda row: (row.status != "completed", -(row.score or 0), row.created_at))
     return rows
 

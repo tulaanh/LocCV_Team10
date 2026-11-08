@@ -4,16 +4,24 @@ type Config = {
   configured: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
+  aiService: string;
 };
 let clientPromise: Promise<SupabaseClient | null> | undefined;
+let configPromise: Promise<Config> | undefined;
+
+export function publicConfig() {
+  if (!configPromise)
+    configPromise = fetch("/api/config").then(async response => {
+      if (!response.ok) throw new Error("Không tải được cấu hình website. Vui lòng thử lại.");
+      return await response.json() as Config;
+    }).catch(error => {configPromise = undefined; throw error;});
+  return configPromise;
+}
 
 export function authClient() {
   if (!clientPromise)
-    clientPromise = fetch("/api/config")
-      .then(async (response) => {
-        if (!response.ok)
-          throw new Error("Không tải được cấu hình website. Vui lòng thử lại.");
-        const config: Config = await response.json();
+    clientPromise = publicConfig()
+      .then((config) => {
         return config.configured
           ? createClient(config.supabaseUrl, config.supabaseAnonKey)
           : null;

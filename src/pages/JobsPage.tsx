@@ -176,7 +176,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                 <h3>
                   Tìm người phù hợp
                   <br />
-                  với Gemini.
+                  với AI.
                 </h3>
                 <p>Đối chiếu kỹ năng, kinh nghiệm và bằng chứng từ CV.</p>
                 <a href="#/recruiter">Quản lý tuyển dụng ↗</a>

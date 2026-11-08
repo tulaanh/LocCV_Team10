@@ -40,13 +40,16 @@ Ba E2E:
 
 ## Chưa thể xác minh trên dịch vụ thật
 
-Workspace chưa có `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` PostgreSQL hoặc `GEMINI_API_KEY` thật, và chưa có phiên Render để deploy.
+Sau khi chủ dự án bổ sung cấu hình, đã xác minh PostgreSQL Supabase có đủ 8 bảng, RLS, migration mới nhất và bucket CV private. Supabase Auth đã phản hồi thành công; server local đã nhận cấu hình này.
 
-- Chưa tạo/kiểm tra project Supabase, tài khoản Auth, private bucket và PostgreSQL cloud.
-- Chưa gọi Gemini thật hoặc xác minh model/quota của tài khoản.
-- Chưa đo mục tiêu xếp hạng ≥80%; lệnh evaluate từ chối chạy khi thiếu key, không tạo điểm giả.
-- Chưa deploy lên URL HTTPS Render và chưa thử persistence qua redeploy thật.
-- Chưa chạy Docker build vì môi trường hiện tại không có Docker CLI.
+### Cập nhật NineRouter
+
+- Đã chuyển provider được chọn sang `nine_router`, endpoint HTTPS do chủ dự án cung cấp, alias `HR-TECH` được xác nhận qua `/v1/models`.
+- Đã gọi AI thật một lần bằng CV giả lập qua NineRouter; kết quả đạt schema Pydantic và kiểm tra bằng chứng trích từ văn bản. Không gửi CV thật để chạy preflight.
+- Backend, công cụ preflight/evaluate, cache/queue và nhãn đồng ý gửi dữ liệu trên UI đã hỗ trợ provider được chọn. Khóa NineRouter chỉ lưu trong `.env`, không xuất hiện trong file tracked/unignored, public config hoặc repr của Settings.
+- Sau thay đổi: **45 test backend + 3 test frontend + 3 E2E đạt**, frontend build thành công.
+
+Chưa đo mục tiêu xếp hạng ≥80% trên đủ 15 CV; một lần preflight không chứng minh chất lượng toàn bộ tập dữ liệu. Chưa deploy LOCCV lên Render HTTPS hoặc kiểm tra persistence qua redeploy thật. Chưa chạy Docker build vì môi trường hiện tại không có Docker CLI. Gemini trực tiếp không phải provider đang dùng; không suy đoán model phía sau alias NineRouter.
 
 Để hoàn tất nghiệm thu online, làm theo [DEPLOYMENT](DEPLOYMENT.md), chạy preflight, đánh giá AI và quay lại hai luồng trên website đã deploy. Không coi 39 test đã qua là bằng chứng đạt chất lượng AI hoặc đã hoàn thành triển khai cloud.
 

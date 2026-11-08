@@ -12,7 +12,7 @@ import "./workspace.css";
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
-  const { user, loading, error } = useAuth();
+  const { user, loading, error, aiService } = useAuth();
   useEffect(() => {
     const changed = () => {
       setHash(window.location.hash || "#/");
@@ -66,16 +66,14 @@ function App() {
           </p>
           <p>
             Phân tích AI là tùy chọn. Khi được cho phép, văn bản CV được gửi đến
-            Gemini để đối chiếu kỹ năng, kinh nghiệm và dự án. Gemini free tier
-            có thể sử dụng nội dung để cải thiện dịch vụ.{" "}
-            <a
+            {aiService} để đối chiếu kỹ năng, kinh nghiệm và dự án.{" "}
+            {aiService === "NineRouter" ? "NineRouter chuyển tiếp nội dung đến model được cấu hình. Nhà cung cấp trung gian và model có thể có chính sách lưu trữ dữ liệu riêng; hãy ưu tiên CV giả lập trong bản đồ án." : <>Gemini free tier có thể sử dụng nội dung để cải thiện dịch vụ.{" "}<a
               href="https://ai.google.dev/gemini-api/docs/pricing"
               target="_blank"
               rel="noreferrer"
             >
               Chính sách Gemini
-            </a>
-            .
+            </a>.</>}
           </p>
           <p>
             CV được lưu trong kho riêng tư; chủ CV và nhà tuyển dụng nhận hồ sơ

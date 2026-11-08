@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ErrorNotice, Loading, Modal, Pager } from "../components/Common";
+import {useAuth} from "../auth";
 import { api, downloadCSV, downloadCV, json } from "../lib/api";
 import {
   analysisStatuses,
@@ -465,6 +466,7 @@ function JobForm({
 }
 
 function RecruiterWorkspace({ job }: { job: Job }) {
+  const {aiService} = useAuth();
   const [applications, setApplications] = useState<Page<Application> | null>(
       null,
     ),
@@ -621,7 +623,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
             />
             <span>
               Tôi có quyền sử dụng các CV này và được phép gửi nội dung đến
-              Gemini để đánh giá.
+              {aiService} để đánh giá.
             </span>
           </label>
           <button className="secondary" disabled={busy || !files.length}>

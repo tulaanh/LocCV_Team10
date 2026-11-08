@@ -17,10 +17,14 @@ services:
         sync: false
       - key: SUPABASE_CV_BUCKET
         value: cvs
-      - key: GEMINI_API_KEY
+      - key: AI_PROVIDER
+        value: nine_router
+      - key: NINE_ROUTER_BASE_URL
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+      - key: NINE_ROUTER_API_KEY
+        sync: false
+      - key: NINE_ROUTER_MODEL
+        value: HR-TECH
       - key: AI_MAX_REQUESTS_PER_DAY
         value: 20
       - key: AI_REQUEST_INTERVAL_SECONDS

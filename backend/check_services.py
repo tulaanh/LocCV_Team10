@@ -5,7 +5,7 @@ import asyncio
 import httpx
 from sqlalchemy import text
 
-from .ai import GeminiAnalyzer, safe_error
+from .ai import make_analyzer, safe_error, validate_evidence
 from .config import Settings
 from .database import make_database
 
@@ -13,7 +13,7 @@ from .database import make_database
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup-storage", action="store_true")
-    parser.add_argument("--test-ai", action="store_true", help="Makes one Gemini request with fictional data")
+    parser.add_argument("--test-ai", action="store_true", help="Makes one AI request with fictional data through the configured provider")
     args = parser.parse_args()
     settings = Settings()
     missing = [name for name, value in {"SUPABASE_URL": settings.supabase_url, "SUPABASE_ANON_KEY": settings.supabase_anon_key, "SUPABASE_SERVICE_ROLE_KEY": settings.supabase_service_role_key}.items() if not value]
@@ -36,10 +36,15 @@ def main():
                 raise SystemExit("CV bucket missing or public. Create a PRIVATE bucket before continuing.")
             print("Private CV bucket: OK")
         if args.test_ai:
-            if not settings.gemini_api_key:
-                raise SystemExit("GEMINI_API_KEY is missing.")
-            asyncio.run(GeminiAnalyzer(settings).analyze("Fictional applicant: React developer with two years of web experience.", {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.gemini_model))
-            print("Gemini structured response: OK")
+            if not settings.ai_configured:
+                raise SystemExit("AI provider configuration is missing.")
+            cv_text = "Fictional applicant: React developer with two years of web experience."
+            try:
+                result = asyncio.run(make_analyzer(settings).analyze(cv_text, {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.analysis_model))
+                validate_evidence(result, cv_text)
+            except Exception as error:
+                raise SystemExit("AI preflight failed: " + safe_error(error)) from None
+            print(f"AI structured response and evidence: OK (provider={settings.ai_provider}, model={settings.ai_model})")
     except Exception:
         # Never print provider exceptions or connection strings containing credentials.
         raise SystemExit("Preflight failed. Check service settings and permissions; no secrets logged.") from None

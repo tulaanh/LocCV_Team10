@@ -17,7 +17,7 @@ from .fakes import FakeAnalyzer, MemoryStorage, docx_bytes, fake_identity
 temporary = tempfile.TemporaryDirectory(prefix="loccv-e2e-")
 app = create_app(Settings(app_env="test", database_url=f"sqlite:///{(Path(temporary.name) / 'e2e.db').as_posix()}",
                           supabase_url="https://supabase.test", supabase_anon_key="test-public-key",
-                          gemini_api_key="test-only-not-used", ai_interval=0.05))
+                          gemini_api_key="test-only-not-used", ai_provider="gemini", ai_interval=0.05))
 Base.metadata.create_all(app.state.engine)
 seed(app.state.sessions, owner_id="recruiter-1")
 app.dependency_overrides[get_identity] = fake_identity

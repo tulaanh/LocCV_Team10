@@ -1,6 +1,6 @@
-# LOCCV — Tuyển dụng và lọc CV bằng Gemini
+# LOCCV — Tuyển dụng và lọc CV bằng AI
 
-React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini structured output. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
+React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc NineRouter với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
 
 ## Chạy trên Windows
 
@@ -14,7 +14,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Điền các biến Supabase/Gemini trong `.env`. Xem [hướng dẫn dịch vụ và deploy](docs/DEPLOYMENT.md). Không có tài khoản demo hardcode; đăng ký qua Supabase Auth. Không có fallback AI giả khi thiếu key.
+Điền các biến Supabase/AI trong `.env`. Hiện hỗ trợ Gemini trực tiếp hoặc NineRouter qua `AI_PROVIDER`. Xem [hướng dẫn dịch vụ và deploy](docs/DEPLOYMENT.md). Không có tài khoản demo hardcode; đăng ký qua Supabase Auth. Không có fallback AI giả khi thiếu key.
 
 ```powershell
 python -m alembic upgrade head
@@ -60,7 +60,7 @@ python -m backend.demo_data
 python -m backend.evaluate
 ```
 
-Lệnh đầu tạo 15 CV DOCX giả lập + 3 yêu cầu tuyển dụng + nhãn kỳ vọng trong `artifacts/synthetic`. Lệnh sau cần `GEMINI_API_KEY`, gọi Gemini thật và ghi `artifacts/evaluation.json`; hỗ trợ chạy lại bằng kết quả cache. Mục tiêu xếp hạng ≥80% cặp so sánh và đủ độ bao phủ; không báo đạt nếu chưa chạy thực tế.
+Lệnh đầu tạo 15 CV DOCX giả lập + 3 yêu cầu tuyển dụng + nhãn kỳ vọng trong `artifacts/synthetic`. Lệnh sau cần API key của provider đã chọn, gọi AI thật và ghi `artifacts/evaluation.json`; hỗ trợ chạy lại bằng kết quả cache, tách riêng provider/endpoint/model. Mục tiêu xếp hạng ≥80% cặp so sánh và đủ độ bao phủ; không báo đạt nếu chưa chạy thực tế.
 
 ## Build và triển khai
 

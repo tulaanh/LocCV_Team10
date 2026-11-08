@@ -18,7 +18,9 @@ def app(tmp_path):
         target = make_url(database_url)
         if target.host not in ("127.0.0.1", "localhost") or target.database != "loccv_test":
             raise RuntimeError("Destructive fixture cleanup is restricted to localhost/loccv_test.")
-    settings = Settings(database_url=database_url, worker_enabled=False, app_env="test", ai_interval=0, ai_timeout=0.1)
+    settings = Settings(database_url=database_url, worker_enabled=False, app_env="test", ai_interval=0, ai_timeout=0.1,
+                        ai_provider="gemini", supabase_url="", supabase_anon_key="", supabase_service_role_key="",
+                        gemini_api_key="", nine_router_api_key="")
     application = create_app(settings)
     if not database_url.startswith("sqlite"):
         Base.metadata.drop_all(application.state.engine)
