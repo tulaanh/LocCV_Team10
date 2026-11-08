@@ -28,12 +28,20 @@ def main():
             response = client.get(f"/storage/v1/bucket/{settings.cv_bucket}")
             if response.status_code in (400, 404) and args.setup_storage:
                 response = client.post("/storage/v1/bucket", json={"id": settings.cv_bucket, "name": settings.cv_bucket, "public": False, "file_size_limit": 5 * 1024 * 1024,
-                    "allowed_mime_types": ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]})
+                    "allowed_mime_types": ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]})
                 if not response.is_success:
                     raise SystemExit("Could not create private CV bucket. Check Storage permissions.")
                 response = client.get(f"/storage/v1/bucket/{settings.cv_bucket}")
             if not response.is_success or response.json().get("public") is not False:
                 raise SystemExit("CV bucket missing or public. Create a PRIVATE bucket before continuing.")
+            bucket = response.json()
+            allowed = bucket.get("allowed_mime_types")
+            if allowed is not None and "text/plain" not in allowed:
+                if not args.setup_storage:
+                    raise SystemExit("CV bucket does not allow text/plain. Run --setup-storage to enable text CVs.")
+                update = client.put(f"/storage/v1/bucket/{settings.cv_bucket}", json={"public": False, "file_size_limit": bucket.get("file_size_limit"), "allowed_mime_types": [*allowed, "text/plain"]})
+                if not update.is_success:
+                    raise SystemExit("Could not enable text/plain in the private CV bucket.")
             print("Private CV bucket: OK")
         if args.test_ai:
             if not settings.ai_configured:

@@ -17,7 +17,7 @@ python -m backend.check_services --setup-storage
 
 Migration tạo bảng và bật RLS cho dữ liệu nghiệp vụ trên PostgreSQL. Không cấp policy trực tiếp cho `anon`/`authenticated`; các API dùng connection DB server, kiểm tra vai trò và quyền sở hữu. Không dùng DB connection role client không có quyền RLS để chạy backend.
 
-Preflight chỉ tạo bucket khi truyền `--setup-storage`, yêu cầu bucket `cvs` là private. Bucket giới hạn 5 MB và MIME PDF/DOCX. Không chuyển bucket sang public hoặc thêm policy tải public. Kiểm tra trong Storage dashboard sau khi tạo.
+Preflight chỉ tạo hoặc cập nhật bucket khi truyền `--setup-storage`, yêu cầu bucket `cvs` là private. Bucket giới hạn 5 MB và hỗ trợ MIME PDF, DOCX và `text/plain` cho CV nhập trực tiếp. Với bucket đã tồn tại, chạy lại lệnh trên để thêm `text/plain`. Không chuyển bucket sang public hoặc thêm policy tải public. Kiểm tra trong Storage dashboard sau khi tạo.
 
 ## 3. Gemini
 
