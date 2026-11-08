@@ -80,15 +80,24 @@ export const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 export async function downloadCV(id: string) {
-  const { url } = await api<{ url: string }>(`/cvs/${id}/download`);
-  window.location.assign(url);
+  const response = await responseFor(`/cvs/${id}/download`);
+  if (response.headers.get("Content-Type")?.startsWith("text/plain")) {
+    downloadBlob(await response.blob(), "CV-van-ban.txt");
+  } else {
+    const { url } = await response.json() as { url: string };
+    window.location.assign(url);
+  }
 }
 export async function downloadCSV(jobId: string) {
   const response = await responseFor(`/jobs/${jobId}/results.csv`);
-  const url = URL.createObjectURL(await response.blob());
+  downloadBlob(await response.blob(), "loccv-results.csv");
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "loccv-results.csv";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
 from ..auth import candidate, recruiter
 from ..database import get_db
-from ..files import store_text, store_upload
+from ..files import make_text_cv, store_upload
 from ..models import Analysis, Application, CV, now
 from ..presenters import analysis_data, application_data, paginate
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
@@ -119,22 +119,17 @@ def import_text_cv(job_id: str, body: RecruiterCVTextInput, request: Request, us
     job = owned_job(db, job_id, user)
     if not body.authorized:
         raise HTTPException(422, "Cần xác nhận quyền sử dụng CV và gửi nội dung sang AI.")
-    cv = store_text(body.text, user.id, request.app.state.storage)
-    try:
-        db.add(cv)
-        db.flush()
-        duplicate = db.scalar(select(Application.id).join(CV, Application.cv_id == CV.id).where(Application.job_id == job.id, CV.content_hash == cv.content_hash, Application.cv_id != cv.id))
-        if duplicate:
-            raise HTTPException(409, "CV này đã có trong tin tuyển dụng.")
-        application = Application(job_id=job.id, cv_id=cv.id, source="recruiter_upload", candidate_name=body.name, ai_consent=True)
-        db.add(application)
-        db.flush()
-        enqueue(db, application, job, request.app.state.settings)
-        db.commit()
-    except Exception:
-        db.rollback()
-        request.app.state.storage.delete(cv.storage_path)
-        raise
+    cv = make_text_cv(body.text, user.id)
+    duplicate = db.scalar(select(Application.id).join(CV, Application.cv_id == CV.id).where(Application.job_id == job.id, CV.content_hash == cv.content_hash).limit(1))
+    if duplicate:
+        raise HTTPException(409, "CV này đã có trong tin tuyển dụng.")
+    db.add(cv)
+    db.flush()
+    application = Application(job_id=job.id, cv_id=cv.id, source="recruiter_upload", candidate_name=body.name, ai_consent=True)
+    db.add(application)
+    db.flush()
+    enqueue(db, application, job, request.app.state.settings)
+    db.commit()
     return application_data(application, db)
 
 

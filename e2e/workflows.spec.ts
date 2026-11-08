@@ -89,7 +89,8 @@ test('recruiter creates a job, imports a mixed batch, reviews scores and exports
   await page.getByLabel('Nội dung CV', {exact: false}).fill('Ứng viên có kinh nghiệm React, TypeScript và phát triển giao diện web.');
   await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
-  await expect(page.getByText('Đã nhận CV và đưa vào hàng đợi phân tích.')).toBeVisible();
+  await expect(page.getByText('Đã lưu CV. Hệ thống sẽ tự gửi nội dung cho AI đánh giá.')).toBeVisible();
+  await expect(page.getByRole('row', {name: /Ứng viên nhập text.*85/})).toBeVisible({timeout: 20_000});
   await expect(page.locator('tbody tr').first()).toContainText('85', {timeout: 20_000});
   await page.getByRole('button', {name: 'Xem giải thích'}).first().click();
   await expect(page.getByRole('dialog')).toContainText('Bằng chứng trong CV');

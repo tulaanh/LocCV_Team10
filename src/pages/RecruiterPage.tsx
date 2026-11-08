@@ -562,11 +562,16 @@ function RecruiterWorkspace({ job }: { job: Job }) {
     }
     setBusy(true);
     try {
-      await api(`/jobs/${job.id}/cv-imports/text`, json("POST", { text: textCV, name: candidateName, authorized: textAuthorized }));
+      const application = await api<Application>(
+        `/jobs/${job.id}/cv-imports/text`,
+        json("POST", { text: textCV, name: candidateName, authorized: textAuthorized }),
+      );
       setTextCV("");
       setCandidateName("");
       setTextAuthorized(false);
-      setMessage("Đã nhận CV và đưa vào hàng đợi phân tích.");
+      setMessage(application.analysis?.status === "completed"
+        ? "Đã lưu CV. Kết quả đánh giá đã có ở bên dưới."
+        : "Đã lưu CV. Hệ thống sẽ tự gửi nội dung cho AI đánh giá.");
       setVersion((value) => value + 1);
     } catch (reason) {
       setError((reason as Error).message);

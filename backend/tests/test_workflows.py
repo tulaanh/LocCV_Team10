@@ -136,10 +136,17 @@ def test_recruiter_import_text_cv(client, app, job):
     assert client.post(endpoint, headers=headers("recruiter"), json={**body, "authorized": False}).status_code == 422
     response = client.post(endpoint, headers=headers("recruiter"), json=body)
     assert response.status_code == 201, response.text
-    assert response.json()["candidateName"] == body["name"]
+    application = response.json()
+    assert application["candidateName"] == body["name"]
+    assert application["analysis"]["status"] == "pending"
+    download = f"/api/cvs/{application['cv']['id']}/download"
+    assert client.get(download, headers=headers("other-recruiter")).status_code == 403
+    assert client.get(download, headers=headers("recruiter")).text == body["text"]
     assert process(app)
+    analyses = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
+    assert analyses["items"][0]["result"]["skills"]["evidence"] == [body["text"]]
     assert client.post(endpoint, headers=headers("recruiter"), json=body).status_code == 409
-    assert len(app.state.storage.objects) == 1
+    assert not app.state.storage.objects
 
 
 @pytest.mark.parametrize("name,content,status", [("bad.doc", b"x", 422), ("bad.pdf", b"fake", 422), ("empty.docx", b"", 413), ("big.pdf", b"x" * (5 * 1024 * 1024 + 1), 413), ("long.docx", docx_bytes("x" * 30001), 422)])

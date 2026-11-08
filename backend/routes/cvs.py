@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 
 from ..auth import current_user
@@ -57,6 +58,8 @@ def accessible_cv(db, cv_id, user):
 @router.get("/{cv_id}/download")
 def download_cv(cv_id: str, request: Request, user=Depends(current_user), db=Depends(get_db)):
     cv = accessible_cv(db, cv_id, user)
+    if cv.storage_path is None:
+        return PlainTextResponse(cv.text, headers={"Content-Disposition": 'attachment; filename="CV-van-ban.txt"'})
     return {"url": request.app.state.storage.signed_url(cv.storage_path), "expiresIn": 60}
 
 
@@ -67,7 +70,8 @@ def delete_cv(cv_id: str, request: Request, user=Depends(current_user), db=Depen
         raise HTTPException(403, "Chỉ người tải lên được xóa CV.")
     if db.scalar(select(Application.id).where(Application.cv_id == cv.id)):
         raise HTTPException(409, "CV đang gắn với hồ sơ ứng tuyển; không thể xóa.")
-    request.app.state.storage.delete(cv.storage_path)
+    if cv.storage_path is not None:
+        request.app.state.storage.delete(cv.storage_path)
     db.delete(cv)
     db.commit()
     return {"deleted": True}
