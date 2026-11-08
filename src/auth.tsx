@@ -62,11 +62,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
+  const sessionUserId = session === undefined ? undefined : session?.user.id ?? null;
   useEffect(() => {
-    if (session === undefined) return;
+    if (sessionUserId === undefined) return;
     let alive = true;
     setUser(null);
-    if (!session) {
+    if (!sessionUserId) {
       setLoading(false);
       return;
     }
@@ -85,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [session]);
+  }, [sessionUserId]);
   async function logout() {
     const client = await authClient();
     const response = await client?.auth.signOut();
