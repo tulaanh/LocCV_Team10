@@ -128,6 +128,20 @@ def test_batch_partial_failure_and_duplicate(client, app, job):
     assert len(app.state.storage.objects) == 1
 
 
+def test_recruiter_import_text_cv(client, app, job):
+    endpoint = f"/api/jobs/{job['id']}/cv-imports/text"
+    body = {"name": "Ứng viên A", "text": "React developer with TypeScript experience and frontend projects.", "authorized": True}
+    assert client.post(endpoint, headers=headers(), json=body).status_code == 403
+    assert client.post(endpoint, headers=headers("other-recruiter"), json=body).status_code == 403
+    assert client.post(endpoint, headers=headers("recruiter"), json={**body, "authorized": False}).status_code == 422
+    response = client.post(endpoint, headers=headers("recruiter"), json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["candidateName"] == body["name"]
+    assert process(app)
+    assert client.post(endpoint, headers=headers("recruiter"), json=body).status_code == 409
+    assert len(app.state.storage.objects) == 1
+
+
 @pytest.mark.parametrize("name,content,status", [("bad.doc", b"x", 422), ("bad.pdf", b"fake", 422), ("empty.docx", b"", 413), ("big.pdf", b"x" * (5 * 1024 * 1024 + 1), 413), ("long.docx", docx_bytes("x" * 30001), 422)])
 def test_reject_invalid_files(client, app, name, content, status):
     response = client.post("/api/cvs", headers=headers(), files={"file": (name, content)})

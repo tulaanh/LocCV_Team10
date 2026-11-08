@@ -63,6 +63,11 @@ class CVTextInput(Input):
     text: str = Field(min_length=30, max_length=30000)
 
 
+class RecruiterCVTextInput(CVTextInput):
+    name: str = Field(min_length=1, max_length=200)
+    authorized: bool
+
+
 class StatusInput(Input):
     status: Literal["received", "reviewing", "shortlisted", "rejected"]
 

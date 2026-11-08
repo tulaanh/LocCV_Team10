@@ -87,6 +87,9 @@ textarea:focus-visible {
   display: grid;
   gap: 17px;
 }
+.stack-form + .stack-form {
+  margin-top: 28px;
+}
 .stack-form > label,
 .stack-form .form-grid > label {
   display: grid;

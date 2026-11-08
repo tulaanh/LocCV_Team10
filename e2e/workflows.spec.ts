@@ -82,9 +82,14 @@ test('recruiter creates a job, imports a mixed batch, reviews scores and exports
   await expect(dialog).not.toBeVisible();
   await page.getByRole('button', {name: /React engineer E2E/}).click();
   await page.getByLabel('Nhập CV từ máy tính').setInputFiles([path.resolve('artifacts/fixtures/imported.docx'), path.resolve('artifacts/fixtures/broken.pdf')]);
-  await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng/}).check();
+  await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng các CV/}).check();
   await page.getByRole('button', {name: 'Tải lên và phân tích', exact: true}).click();
   await expect(page.getByText('Đã nhận 1/2 CV.', {exact: true})).toBeVisible();
+  await page.getByLabel('Tên ứng viên', {exact: true}).fill('Ứng viên nhập text');
+  await page.getByLabel('Nội dung CV', {exact: false}).fill('Ứng viên có kinh nghiệm React, TypeScript và phát triển giao diện web.');
+  await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
+  await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
+  await expect(page.getByText('Đã nhận CV và đưa vào hàng đợi phân tích.')).toBeVisible();
   await expect(page.locator('tbody tr').first()).toContainText('85', {timeout: 20_000});
   await page.getByRole('button', {name: 'Xem giải thích'}).first().click();
   await expect(page.getByRole('dialog')).toContainText('Bằng chứng trong CV');

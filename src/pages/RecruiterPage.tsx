@@ -481,6 +481,9 @@ function RecruiterWorkspace({ job }: { job: Job }) {
   const [files, setFiles] = useState<File[]>([]),
     [authorized, setAuthorized] = useState(false),
     [result, setResult] = useState<Analysis | null>(null);
+  const [textCV, setTextCV] = useState(""),
+    [candidateName, setCandidateName] = useState(""),
+    [textAuthorized, setTextAuthorized] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
     let alive = true;
@@ -542,6 +545,28 @@ function RecruiterWorkspace({ job }: { job: Job }) {
           .join("\n"),
       );
       setFiles([]);
+      setVersion((value) => value + 1);
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importText(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (Array.from(textCV.replace(/\0/g, "").trim()).length < 30) {
+      setError("Nội dung CV phải có từ 30 đến 30.000 ký tự.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/jobs/${job.id}/cv-imports/text`, json("POST", { text: textCV, name: candidateName, authorized: textAuthorized }));
+      setTextCV("");
+      setCandidateName("");
+      setTextAuthorized(false);
+      setMessage("Đã nhận CV và đưa vào hàng đợi phân tích.");
       setVersion((value) => value + 1);
     } catch (reason) {
       setError((reason as Error).message);
@@ -629,6 +654,23 @@ function RecruiterWorkspace({ job }: { job: Job }) {
           <button className="secondary" disabled={busy || !files.length}>
             {busy ? "Đang xử lý…" : "Tải lên và phân tích"}
           </button>
+        </form>
+        <form className="stack-form" onSubmit={importText}>
+          <h3>Nhập trực tiếp nội dung CV</h3>
+          <label>
+            Tên ứng viên
+            <input type="text" required maxLength={200} value={candidateName} disabled={busy} onChange={(event) => setCandidateName(event.target.value)} />
+          </label>
+          <label>
+            Nội dung CV
+            <textarea required rows={8} value={textCV} disabled={busy} onChange={(event) => setTextCV(Array.from(event.target.value).slice(0, 30000).join(""))} placeholder="Dán hoặc nhập nội dung CV tại đây" />
+            <small>{Array.from(textCV).length}/30.000 ký tự · Tối thiểu 30 ký tự</small>
+          </label>
+          <label className="check-row">
+            <input type="checkbox" required checked={textAuthorized} disabled={busy} onChange={(event) => setTextAuthorized(event.target.checked)} />
+            <span>Tôi có quyền sử dụng CV này và được phép gửi nội dung đến {aiService} để đánh giá.</span>
+          </label>
+          <button className="secondary" disabled={busy}>{busy ? "Đang xử lý…" : "Gửi nội dung CV để phân tích"}</button>
         </form>
       </section>
       <ErrorNotice message={error} />

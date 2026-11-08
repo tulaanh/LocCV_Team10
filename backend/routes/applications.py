@@ -9,10 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
 from ..auth import candidate, recruiter
 from ..database import get_db
-from ..files import store_upload
+from ..files import store_text, store_upload
 from ..models import Analysis, Application, CV, now
 from ..presenters import analysis_data, application_data, paginate
-from ..schemas import AnalysisInput, ApplicationInput, StatusInput
+from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
 from .jobs import owned_job, require_job
 
 router = APIRouter(prefix="/api")
@@ -112,6 +112,30 @@ def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...
                 request.app.state.storage.delete(cv.storage_path)
             raise
     return {"items": items, "accepted": sum(item["accepted"] for item in items), "total": len(items)}
+
+
+@router.post("/jobs/{job_id}/cv-imports/text", status_code=201)
+def import_text_cv(job_id: str, body: RecruiterCVTextInput, request: Request, user=Depends(recruiter), db=Depends(get_db)):
+    job = owned_job(db, job_id, user)
+    if not body.authorized:
+        raise HTTPException(422, "Cần xác nhận quyền sử dụng CV và gửi nội dung sang AI.")
+    cv = store_text(body.text, user.id, request.app.state.storage)
+    try:
+        db.add(cv)
+        db.flush()
+        duplicate = db.scalar(select(Application.id).join(CV, Application.cv_id == CV.id).where(Application.job_id == job.id, CV.content_hash == cv.content_hash, Application.cv_id != cv.id))
+        if duplicate:
+            raise HTTPException(409, "CV này đã có trong tin tuyển dụng.")
+        application = Application(job_id=job.id, cv_id=cv.id, source="recruiter_upload", candidate_name=body.name, ai_consent=True)
+        db.add(application)
+        db.flush()
+        enqueue(db, application, job, request.app.state.settings)
+        db.commit()
+    except Exception:
+        db.rollback()
+        request.app.state.storage.delete(cv.storage_path)
+        raise
+    return application_data(application, db)
 
 
 @router.post("/jobs/{job_id}/analyses", status_code=202)
