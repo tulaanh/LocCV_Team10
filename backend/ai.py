@@ -150,10 +150,10 @@ class NineRouterAnalyzer:
             try:
                 choice = response.json()["choices"][0]
                 if choice.get("finish_reason") in ("length", "content_filter"):
-                    raise ValueError("Incomplete AI response")
+                    raise InvalidAIOutput("Incomplete AI response", response.text)
                 content = choice["message"]["content"]
                 if not isinstance(content, str) or not content.strip():
-                    raise ValueError("Missing AI content")
+                    raise InvalidAIOutput("Missing AI content", response.text)
                 content = content.strip()
                 if content.startswith("```") and content.endswith("```"):
                     content = content.split("\n", 1)[1].rsplit("```", 1)[0].strip()
@@ -161,8 +161,8 @@ class NineRouterAnalyzer:
                     return AIResult.model_validate_json(content)
                 except (ValidationError, ValueError) as error:
                     raise InvalidAIOutput(error, content) from error
-            except (KeyError, IndexError, TypeError):
-                raise ValueError("Invalid chat completion response") from None
+            except (KeyError, IndexError, TypeError) as error:
+                raise InvalidAIOutput(error, response.text) from error
 
 
 def make_analyzer(settings):
