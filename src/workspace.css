@@ -343,6 +343,16 @@ td {
 .analysis-detail strong {
   font-size: 12px;
 }
+.analysis-debug-output {
+  max-height: 28rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.85rem;
+  border-radius: 0.5rem;
+  background: #f3f5f4;
+  color: #18201c;
+}
 .cv-library {
   list-style: none;
   margin: 18px 0;

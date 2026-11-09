@@ -26,7 +26,7 @@ def enqueue(db, application, job, settings):
     task = db.scalar(select(Analysis).where(Analysis.application_id == application.id, Analysis.cache_key == key))
     if task:
         if task.status == "failed":
-            task.status, task.error, task.attempts, task.updated_at = "pending", None, 0, now()
+            task.status, task.error, task.debug_output, task.attempts, task.updated_at = "pending", None, None, 0, now()
         return task
     task = Analysis(application_id=application.id, job_id=job.id, revision=job.revision, cache_key=key,
                     model=settings.analysis_model, prompt_version=PROMPT_VERSION, snapshot=job_snapshot(job))
@@ -165,7 +165,7 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
     tasks = ranked_tasks(db, job, request.app.state.settings)
     counts = {status: sum(task.status == status for task in tasks) for status in ("pending", "running", "completed", "failed")}
     start = (page - 1) * pageSize
-    return {"items": [analysis_data(task, job.revision, db.get(Application, task.application_id).candidate_name) for task in tasks[start:start + pageSize]],
+    return {"items": [analysis_data(task, job.revision, db.get(Application, task.application_id).candidate_name, include_debug=True) for task in tasks[start:start + pageSize]],
             "total": len(tasks), "page": page, "pageSize": pageSize, "counts": counts, "revision": job.revision}
 
 

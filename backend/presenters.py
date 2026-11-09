@@ -33,11 +33,12 @@ def cv_data(cv):
     return {"id": cv.id, "filename": cv.filename, "createdAt": timestamp(cv.created_at)}
 
 
-def analysis_data(analysis, revision, candidate_name=None):
+def analysis_data(analysis, revision, candidate_name=None, include_debug=False):
     return {
         "id": analysis.id, "applicationId": analysis.application_id, "candidateName": candidate_name, "status": analysis.status,
         "revision": analysis.revision, "stale": analysis.revision != revision,
         "score": analysis.score, "result": analysis.result, "error": analysis.error,
+        **({"debugOutput": analysis.debug_output} if include_debug else {}),
         "model": analysis.model.split(":", 2)[-1] if analysis.model.startswith("nine_router:") else analysis.model,
         "provider": "nine_router" if analysis.model.startswith("nine_router:") else "gemini",
         "promptVersion": analysis.prompt_version,

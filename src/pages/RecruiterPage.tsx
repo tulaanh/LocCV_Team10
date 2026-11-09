@@ -869,6 +869,12 @@ function AnalysisDetail({ item }: { item: Analysis }) {
         {dateLabel(item.updatedAt)}
       </p>
       <ErrorNotice message={item.error || ""} />
+      {item.status === "failed" && item.debugOutput && (
+        <details>
+          <summary>Phản hồi thô từ AI (dùng để gỡ lỗi)</summary>
+          <pre className="analysis-debug-output">{item.debugOutput}</pre>
+        </details>
+      )}
       {item.result ? (
         <>
           <h3 className="score">{item.score}/100</h3>

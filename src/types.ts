@@ -68,6 +68,7 @@ export type Analysis = {
   score: number | null;
   result: AIResult | null;
   error: string | null;
+  debugOutput?: string | null;
   model: string;
   promptVersion: string;
   updatedAt: string;
