@@ -317,28 +317,31 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .choice-card[data-selected=true] { background: #edf5e8; border-color: #4c8559; box-shadow: inset 0 0 0 1px #4c8559; }
 .choice-card input[type=radio] { flex: none; width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; padding: 0; accent-color: #26764d; }
 .choice-card > span { display: flex; flex-direction: column; gap: 7px; }
-.choice-card strong { font-size: 12px; line-height: 1.6; }
-.choice-card small { font-size: 11px; font-weight: 400; line-height: 1.75; color: #5d7363; }
+.choice-card strong { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.choice-card small { font-size: 11px; font-weight: 400; line-height: 1.75; color: #5d7363; overflow-wrap: anywhere; }
 .choice-cards:disabled .choice-card { opacity: .65; cursor: wait; }
 .verification-panel { background: #f8faf5; padding: 26px; border-color: #dbe5d6; }
 .review-section-heading { display: flex; gap: 14px; align-items: center; }
 .review-emblem { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid #cbdcc4; border-radius: 12px; background: #e6f0df; color: #407044; font-weight: 700; flex: none; }
 .review-section-heading h3 { margin: 5px 0 0; font-size: 21px; letter-spacing: -.5px; }
 .review-section-heading .section-kicker { font-size: 9px; }
-.review-intro { color: #5d7161; font-size: 13px; line-height: 1.9; margin: 18px 0 24px; }
+.review-intro { color: #5d7161; font-size: 13px; line-height: 1.9; margin: 18px 0 14px; }
+.review-saved-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 16px; padding: 6px 12px; border-radius: 999px; background: #e8f3ec; color: #196844; font-size: 11px; font-weight: 600; }
 .review-step-heading { display: flex; align-items: flex-start; gap: 12px; margin: 22px 0 14px; }
 .review-step-heading > span { width: 26px; height: 26px; display: grid; place-items: center; flex: none; font-size: 10px; border-radius: 50%; background: #e7eee1; color: #536f4b; font-weight: 700; }
 .review-step-heading h4 { margin: 0 0 4px; font-size: 14px; font-weight: 650; }
 .review-step-heading p { margin: 0; color: #71816e; font-size: 11px; line-height: 1.8; }
 .human-review-form { gap: 16px; }
 .human-review-form .review-step-heading { margin-bottom: 0; }
-.human-review-form > label small, .review-score-row label small { color: #7a8873; font-weight: 400; font-size: 10px; }
+.human-review-form > label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; font-weight: 650; color: var(--ink); }
+.human-review-form > label textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid #cedfd2; border-radius: 10px; background: #fff; font: inherit; font-size: 13px; font-weight: 400; line-height: 1.65; color: var(--ink); resize: vertical; }
+.human-review-form > label textarea:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.human-review-form > label small, .review-score-row label small { color: #677b64; font-weight: 400; font-size: 11px; }
 .review-score-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
-.review-score-context { border: 1px solid #dde6d7; border-radius: 12px; background: #eff4e9; padding: 16px 18px; }
-.review-score-context > span { font-size: 10px; color: #627659; }
-.review-score-context strong { display: block; font-size: 26px; font-weight: 650; letter-spacing: -.7px; color: #315636; margin: 5px 0; }
-.review-score-context strong small { font-size: 12px; font-weight: 400; color: #71866a; letter-spacing: 0; margin-left: 4px; }
-.review-score-context p { font-size: 10px; color: #6b7d62; line-height: 1.7; margin: 0; }
+.review-score-context { display: flex; flex-direction: column; gap: 8px; border: 1px solid #d5e2d2; border-radius: 12px; background: #eff4e9; padding: 14px 16px; }
+.review-context-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.review-context-top > span:first-child { font-size: 11px; font-weight: 650; color: #536b50; }
+.review-score-context p { font-size: 11px; color: #63775d; line-height: 1.65; margin: 0; }
 .review-save-row { display: flex; gap: 24px; align-items: center; justify-content: space-between; border-top: 1px solid #dce5d5; padding-top: 20px; margin-top: 4px; }
 .review-save-row p { max-width: 330px; font-size: 10px; color: #71816a; line-height: 1.85; margin: 0; }
 .review-save-row button { flex: none; }

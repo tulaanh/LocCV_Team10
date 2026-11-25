@@ -5,10 +5,13 @@ import unicodedata
 _ZERO_WIDTH_RE = re.compile(r"[\x00\u200b\u200c\u200d\ufeff\u00ad]")
 _EXOTIC_SPACE_RE = re.compile(r"[\u00a0\u2000-\u200a\u202f\u205f\u3000\t]")
 _CONTROL_RE = re.compile(r"[\x01-\x09\x0b-\x1f\x7f]")
+_EMOJI_RE = re.compile(r"[\U0001f300-\U0001faff\u2600-\u27bf\u2b00-\u2bff\ufe0f]")
 
-_BULLET_PUA_RE = re.compile(r"^\s*[\ue000-\uf8ff]+\s*")
-_BULLET_SYM_RE = re.compile(r"^\s*(?:[•▪▫◦●○■□◆◇➢➣➤➔→►▸‣⁃*]|\u2013|\u2014)\s*")
+# True Word/Symbol list bullets in Private Use Area; other PUA chars are decorative icons.
+_BULLET_PUA_RE = re.compile(r"^\s*[\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf0a8\uf0fe\uf0a1]+\s*")
+_BULLET_SYM_RE = re.compile(r"^\s*(?:[•▪▫◦●○■□◆◇➢➣➤➔→►▸‣⁃·*]|\u2013|\u2014)\s*")
 _BULLET_SUB_O_RE = re.compile(r"^\s*o\s+(?=[A-ZÀ-Ỹ0-9])")
+_INLINE_BULLET_SPLIT_RE = re.compile(r"(?<=\S)\s+[•●▪◦]\s+(?=\S)")
 
 _INLINE_NOISE_WORD_RE = re.compile(r"(?<=\w)[\ue000-\uf8ff\ufffd]+(?=\w)")
 _INLINE_NOISE_RE = re.compile(r"[\ue000-\uf8ff\ufffd]+")
@@ -19,7 +22,7 @@ _HEADING_STOP_RE = re.compile(r"[.!?:;|]$")
 _CONTINUATION_START_RE = re.compile(r"^[a-zà-ỹ,);]")
 
 _EVIDENCE_BULLET_RE = re.compile(
-    r"^\s*(?:[-*•▪▫◦●○■□◆◇➢➣➤➔→►▸‣⁃\ue000-\uf8ff]|o(?=\s))\s+",
+    r"^\s*(?:[-*•▪▫◦●○■□◆◇➢➣➤➔→►▸‣⁃·\ue000-\uf8ff]|o(?=\s))\s+",
     re.MULTILINE,
 )
 _EVIDENCE_DASH_RE = re.compile(r"[–—−]")
@@ -63,14 +66,21 @@ def _should_unwrap(prev: str, curr: str) -> bool:
 
 
 def clean_extracted_text(text: str) -> str:
-    """Normalize PDF/DOCX text: strip PUA/invisible chars, unify bullets, unwrap broken lines."""
+    """Normalize PDF/DOCX text: strip PUA/emoji/invisible chars, unify bullets, unwrap broken lines."""
     normalized = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
     normalized = _ZERO_WIDTH_RE.sub("", normalized)
     normalized = _CONTROL_RE.sub("", normalized)
     normalized = _EXOTIC_SPACE_RE.sub(" ", normalized)
+    normalized = _EMOJI_RE.sub("", normalized)
+
+    split_lines: list[str] = []
+    for raw_line in normalized.split("\n"):
+        parts = _INLINE_BULLET_SPLIT_RE.split(raw_line)
+        for index, part in enumerate(parts):
+            split_lines.append(part if index == 0 else f"- {part}")
 
     cleaned_lines: list[str] = []
-    for raw_line in normalized.split("\n"):
+    for raw_line in split_lines:
         line = raw_line.strip()
         if not line:
             cleaned_lines.append("")
@@ -84,7 +94,10 @@ def clean_extracted_text(text: str) -> str:
         line = _INLINE_NOISE_WORD_RE.sub(" ", line)
         line = _INLINE_NOISE_RE.sub("", line)
         line = _MULTI_SPACE_RE.sub(" ", line).strip()
-        cleaned_lines.append(line)
+        if line:
+            cleaned_lines.append(line)
+        elif not cleaned_lines or cleaned_lines[-1] != "":
+            cleaned_lines.append("")
 
     merged: list[str] = []
     for line in cleaned_lines:
@@ -103,6 +116,7 @@ def normalize_for_evidence(value: str) -> str:
     text = _ZERO_WIDTH_RE.sub("", text)
     text = _CONTROL_RE.sub(" ", text)
     text = _EXOTIC_SPACE_RE.sub(" ", text)
+    text = _EMOJI_RE.sub("", text)
     text = _EVIDENCE_DASH_RE.sub("-", text)
     text = _EVIDENCE_DQUOTE_RE.sub('"', text)
     text = _EVIDENCE_SQUOTE_RE.sub("'", text)

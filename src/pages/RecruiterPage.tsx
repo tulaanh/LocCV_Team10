@@ -908,9 +908,10 @@ function AnalysisDetail({ item }: { item: Analysis }) {
           </section>
         </>
       ) : (
-        <p>
-          {analysisStatuses[item.status]}. Kết quả sẽ xuất hiện sau khi xử lý
-          hoàn tất.
+        <p className="muted">
+          {item.status === "failed"
+            ? "Phân tích gặp lỗi. Bạn có thể mở phản hồi thô ở trên để kiểm tra hoặc bấm Phân tích / thử lại ở danh sách hồ sơ."
+            : `${analysisStatuses[item.status]}. Kết quả sẽ xuất hiện sau khi xử lý hoàn tất.`}
         </p>
       )}
     </div>

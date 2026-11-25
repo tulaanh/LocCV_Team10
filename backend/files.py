@@ -47,7 +47,7 @@ def extract_text(content: bytes, filename: str) -> str:
         raise HTTPException(413, "CV phải có dung lượng từ 1 byte đến 5 MB.")
     try:
         if suffix == ".pdf":
-            if not content.startswith(b"%PDF-"):
+            if b"%PDF-" not in content[:1024]:
                 raise ValueError("invalid PDF signature")
             text = extract_pdf(content)
         else:

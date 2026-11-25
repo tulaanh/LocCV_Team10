@@ -31,6 +31,55 @@ def test_clean_extracted_text_normalizes_pua_bullets_and_spaces():
     assert "o output logs được lưu trữ trên MinIO." in cleaned
 
 
+def test_clean_extracted_text_strips_decorative_icons_and_splits_inline_bullets():
+    raw = (
+        "\uf0c0 Kinh nghiệm làm việc\n"
+        "📅 24/08/1997\n"
+        "👤 Nam\n"
+        "⭐ Hoạt động\n"
+        "· Tốt nghiệp loại Giỏi\n"
+        "● Du lịch • Tham gia vào dự án phát triển trang web chơi game trực tuyến lớn.\n"
+    )
+    cleaned = clean_extracted_text(raw)
+    assert cleaned.splitlines() == [
+        "Kinh nghiệm làm việc",
+        "24/08/1997",
+        "Nam",
+        "Hoạt động",
+        "- Tốt nghiệp loại Giỏi",
+        "- Du lịch",
+        "- Tham gia vào dự án phát triển trang web chơi game trực tuyến lớn.",
+    ]
+
+
+def test_order_ocr_results_separates_two_columns_and_handles_missing_boxes():
+    from backend.pdf_text import order_ocr_results
+
+    assert order_ocr_results([[None, "Simple mock OCR line.", 0.99]], 1000) == ["Simple mock OCR line."]
+
+    def box(x1, y1, x2, y2):
+        return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+    # Interleaved Y coordinates from a 1000px-wide 2-column CV image.
+    results = [
+        [box(40, 100, 300, 130), "Mục tiêu nghề nghiệp", 0.95],
+        [box(400, 110, 900, 140), "Học vấn", 0.95],
+        [box(40, 200, 300, 230), "Kỹ năng giao tiếp", 0.95],
+        [box(400, 210, 900, 240), "Kinh nghiệm làm việc", 0.95],
+        [box(40, 300, 300, 330), "Đọc sách", 0.95],
+        [box(400, 310, 900, 340), "Front End Developer", 0.95],
+    ]
+    ordered = order_ocr_results(results, 1000)
+    assert ordered == [
+        "Mục tiêu nghề nghiệp",
+        "Kỹ năng giao tiếp",
+        "Đọc sách",
+        "Học vấn",
+        "Kinh nghiệm làm việc",
+        "Front End Developer",
+    ]
+
+
 def test_clean_extracted_text_preserves_short_headings_and_lists():
     raw = (
         "NGUYỄN VĂN A\n"
@@ -115,7 +164,7 @@ def test_validate_evidence_still_rejects_fabricated_or_altered_quotes():
         )
 
 
-def test_read_pdf_uses_pypdfium2_when_pypdf_has_garbled_characters(monkeypatch):
+def test_read_pdf_falls_back_to_pypdf_when_pypdfium2_has_garbled_characters(monkeypatch):
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf)
     pdf.drawString(30, 700, "Placeholder PDF page with enough characters to parse cleanly.")
@@ -129,7 +178,7 @@ def test_read_pdf_uses_pypdfium2_when_pypdf_has_garbled_characters(monkeypatch):
 
     class FakePage:
         def extract_text(self):
-            return garbled_page
+            return clean_page
 
     class FakeReader:
         is_encrypted = False
@@ -137,10 +186,10 @@ def test_read_pdf_uses_pypdfium2_when_pypdf_has_garbled_characters(monkeypatch):
 
     class FakeTextPage:
         def count_chars(self):
-            return len(clean_page)
+            return len(garbled_page)
 
         def get_text_range(self):
-            return clean_page
+            return garbled_page
 
         def close(self):
             pass
@@ -160,3 +209,21 @@ def test_read_pdf_uses_pypdfium2_when_pypdf_has_garbled_characters(monkeypatch):
     monkeypatch.setattr("pypdfium2.PdfDocument", fake_pdf_document)
 
     assert read_pdf(pdf_bytes) == clean_page
+
+
+def test_extract_text_accepts_pdf_with_leading_newline_and_rejects_non_pdf():
+    from fastapi import HTTPException
+    from backend.files import extract_text
+
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawString(30, 700, "Candidate with 5 years of React and TypeScript web development experience.")
+    pdf.save()
+    prefixed_pdf = b"\n" + buf.getvalue()
+
+    extracted = extract_text(prefixed_pdf, "topcv-leading-newline.pdf")
+    assert "React and TypeScript" in extracted
+
+    with pytest.raises(HTTPException) as err:
+        extract_text(b"not a pdf file at all", "fake.pdf")
+    assert err.value.status_code == 422

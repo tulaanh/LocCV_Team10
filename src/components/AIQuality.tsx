@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, json } from "../lib/api";
-import { recommendationDescriptions, recommendationLabels, statuses } from "../lib/format";
+import { dateLabel, recommendationDescriptions, recommendationLabels, statuses } from "../lib/format";
 import type { Analysis, ApplicationStatus, ScreeningCriterion, ScreeningRecommendation } from "../types";
 import { ErrorNotice, Loading } from "./Common";
 import { ChoiceCards } from "./Choices";
@@ -111,7 +111,9 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
   const [verdict, setVerdict] = useState<Review["verdict"]>("uncertain");
   const [humanRec, setHumanRec] = useState<ScreeningRecommendation | "">("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -123,32 +125,49 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
           setVerdict(value.review.verdict);
           setHumanRec(value.review.humanRecommendation || "");
           setNote(value.review.note);
+          setSavedAt(value.review.updatedAt);
+        } else {
+          setSavedAt(null);
         }
       })
       .catch((reason) => {
-        if (reason.name !== "AbortError") setError(reason.message);
+        if (reason.name !== "AbortError") setLoadError(reason.message);
       });
     return () => controller.abort();
   }, [item.id]);
+  function changeVerdict(next: Review["verdict"]) {
+    setVerdict(next);
+    setMessage("");
+    setSubmitError("");
+    if (next === "uncertain") {
+      setHumanRec("");
+    } else if (next === "agree" && !humanRec && item.recommendation) {
+      setHumanRec(item.recommendation);
+    }
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
+    setSubmitError("");
     setMessage("");
     if (verdict !== "uncertain" && !humanRec) {
-      setError("Vui lòng chọn kết luận sàng lọc của bạn.");
-      setBusy(false);
+      setSubmitError("Vui lòng chọn kết luận sàng lọc của bạn.");
       return;
     }
+    if (note.trim().length < 10) {
+      setSubmitError("Cơ sở đối chiếu cần có ít nhất 10 ký tự (không tính khoảng trắng thừa).");
+      return;
+    }
+    setBusy(true);
     try {
-      await api(
+      const saved = await api<Review>(
         `/analyses/${item.id}/review`,
-        json("PUT", { verdict, humanRecommendation: humanRec === "" ? null : humanRec, note }),
+        json("PUT", { verdict, humanRecommendation: humanRec === "" ? null : humanRec, note: note.trim() }),
       );
+      setSavedAt(saved.updatedAt);
       setMessage("Đã lưu đối chiếu. Đề xuất của AI được giữ nguyên.");
       onSaved();
     } catch (reason) {
-      setError((reason as Error).message);
+      setSubmitError((reason as Error).message);
     } finally {
       setBusy(false);
     }
@@ -162,14 +181,19 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
           <h3>Đối chiếu trước khi quyết định</h3>
         </div>
       </div>
-      <ErrorNotice message={error} />
-      {!data && !error && <Loading />}
+      <ErrorNotice message={loadError} />
+      {!data && !loadError && <Loading />}
       {data && (
         <>
           <p className="review-intro">
             Bạn đang kiểm tra <strong>phiếu sàng lọc của AI</strong>: bằng chứng có đúng nghĩa, mức đáp ứng từng tiêu chí
             có hợp lý và đề xuất sàng lọc có phù hợp hay chưa. Trạng thái tuyển dụng được cập nhật riêng ở danh sách hồ sơ.
           </p>
+          {savedAt && (
+            <p className="review-saved-meta">
+              Đã lưu đối chiếu gần nhất lúc {dateLabel(savedAt)}
+            </p>
+          )}
           <div className="review-step-heading">
             <span>01</span>
             <div>
@@ -202,10 +226,7 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                 label="Nhận định của người kiểm tra"
                 value={verdict}
                 disabled={busy}
-                onChange={(value) => {
-                  setVerdict(value as Review["verdict"]);
-                  setMessage("");
-                }}
+                onChange={(value) => changeVerdict(value as Review["verdict"])}
                 options={[
                   {
                     value: "agree",
@@ -236,8 +257,8 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                 </div>
               </div>
               <div className="review-score-context">
-                <span>Đề xuất của hệ thống</span>
-                <div>
+                <div className="review-context-top">
+                  <span>Đề xuất của hệ thống</span>
                   {item.recommendation ? (
                     <span className={`pill ${item.recommendation}`}>{recommendationLabels[item.recommendation]}</span>
                   ) : (
@@ -253,6 +274,7 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                 onChange={(value) => {
                   setHumanRec(value as ScreeningRecommendation);
                   setMessage("");
+                  setSubmitError("");
                 }}
                 options={(["interview", "clarify", "hold"] as const).map((key) => ({
                   value: key,
@@ -260,6 +282,22 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                   description: recommendationDescriptions[key],
                 }))}
               />
+              {verdict === "uncertain" && humanRec !== "" && (
+                <div>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setHumanRec("");
+                      setMessage("");
+                      setSubmitError("");
+                    }}
+                  >
+                    Bỏ chọn kết luận
+                  </button>
+                </div>
+              )}
               <label>
                 Cơ sở đối chiếu
                 <textarea
@@ -273,6 +311,7 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                   onChange={(event) => {
                     setNote(event.target.value);
                     setMessage("");
+                    setSubmitError("");
                   }}
                   placeholder={
                     verdict === "uncertain"
@@ -284,6 +323,7 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
                 />
                 <small>{note.length}/2.000 ký tự · Nêu tiêu chí, bằng chứng và lý do; tối thiểu 10 ký tự.</small>
               </label>
+              <ErrorNotice message={submitError} />
               <div className="review-save-row">
                 <p>Lưu cập nhật lần đối chiếu gần nhất. Phản hồi không tự huấn luyện model hoặc đổi trạng thái tuyển dụng.</p>
                 <button className="primary" disabled={busy}>
