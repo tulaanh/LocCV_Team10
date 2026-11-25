@@ -1,6 +1,9 @@
 """Bounded file extraction and Supabase private object storage."""
 import hashlib
 import io
+import json
+import subprocess
+import sys
 import zipfile
 from pathlib import PurePosixPath
 from urllib.parse import quote
@@ -8,36 +11,44 @@ from urllib.parse import quote
 import httpx
 from docx import Document
 from fastapi import HTTPException, UploadFile
-from pypdf import PdfReader
 
 from .models import CV, uid
+from .config import ROOT
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 30_000
 MIME = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 
+def extract_pdf(content):
+    try:
+        process = subprocess.run(
+            [sys.executable, "-m", "backend.pdf_text"], input=content, capture_output=True,
+            timeout=45, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+        if process.returncode != 0:
+            raise ValueError("PDF parser failed")
+        result = json.loads(process.stdout)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(422, "Đọc PDF/OCR vượt 45 giây. Hãy gửi bản ngắn, rõ hơn hoặc chọn Nhập nội dung CV.") from None
+    except (OSError, ValueError):
+        raise HTTPException(422, "Không đọc được PDF. Hãy xuất lại file hoặc chọn Nhập nội dung CV.") from None
+    if result.get("error"):
+        raise HTTPException(422, result["error"])
+    return result["text"]
+
+
 def extract_text(content: bytes, filename: str) -> str:
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in MIME:
-        raise HTTPException(422, "Chỉ hỗ trợ PDF có văn bản hoặc DOCX; chưa hỗ trợ DOC và OCR.")
+        raise HTTPException(422, "Chỉ hỗ trợ PDF hoặc DOCX; chưa hỗ trợ DOC.")
     if not content or len(content) > MAX_BYTES:
         raise HTTPException(413, "CV phải có dung lượng từ 1 byte đến 5 MB.")
     try:
         if suffix == ".pdf":
             if not content.startswith(b"%PDF-"):
                 raise ValueError("invalid PDF signature")
-            reader = PdfReader(io.BytesIO(content))
-            if reader.is_encrypted:
-                raise HTTPException(422, "Không hỗ trợ PDF mã hóa.")
-            if len(reader.pages) > 50:
-                raise HTTPException(422, "CV tối đa 50 trang.")
-            chunks = []
-            for page in reader.pages:
-                chunks.append(page.extract_text() or "")
-                if sum(map(len, chunks)) > MAX_TEXT:
-                    raise HTTPException(422, "CV vượt 30.000 ký tự; vui lòng rút gọn.")
-            text = "\n".join(chunks)
+            text = extract_pdf(content)
         else:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 if sum(item.file_size for item in archive.infolist()) > 20 * 1024 * 1024:
@@ -52,15 +63,16 @@ def extract_text(content: bytes, filename: str) -> str:
         raise HTTPException(422, "Không đọc được CV. Kiểm tra file PDF/DOCX có hợp lệ hay không.") from None
     text = text.replace("\x00", "").strip()
     if len(text) < 30:
-        raise HTTPException(422, "CV không đủ văn bản để phân tích. PDF scan cần được chuyển sang văn bản trước.")
+        raise HTTPException(422, "CV đọc được ít hơn 30 ký tự. Hãy gửi bản rõ hơn, dùng DOCX hoặc chọn Nhập nội dung CV.")
     if len(text) > MAX_TEXT:
         raise HTTPException(422, "CV vượt 30.000 ký tự; vui lòng rút gọn.")
     return text
 
 
 class SupabaseStorage:
-    def __init__(self, settings):
+    def __init__(self, settings, client=None):
         self.settings = settings
+        self.client = client
         self._private_verified = False
 
     def ensure_private(self):
@@ -77,7 +89,7 @@ class SupabaseStorage:
         headers = {"apikey": settings.supabase_service_role_key, "Authorization": f"Bearer {settings.supabase_service_role_key}"}
         headers.update(kwargs.pop("headers", {}))
         try:
-            response = httpx.request(method, f"{settings.supabase_url}/storage/v1/{path}", headers=headers, timeout=30, **kwargs)
+            response = (self.client.request if self.client else httpx.request)(method, f"{settings.supabase_url}/storage/v1/{path}", headers=headers, timeout=30, **kwargs)
         except httpx.RequestError:
             raise HTTPException(503, "Kho CV tạm thời không khả dụng.") from None
         if not response.is_success:

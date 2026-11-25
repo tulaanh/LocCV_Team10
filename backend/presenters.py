@@ -1,7 +1,10 @@
 from datetime import timezone
 
+from .ai import PROMPT_VERSION
 from .models import Analysis, Application, CV, Company, Job
 from sqlalchemy import select
+from sqlalchemy import func
+from sqlalchemy.orm import load_only, defer
 
 
 def timestamp(value):
@@ -9,23 +12,29 @@ def timestamp(value):
 
 
 def profile(user):
-    return {"id": user.id, "email": user.email, "role": user.role, "name": user.name, "phone": user.phone}
+    details = user.details or {}
+    return {"id": user.id, "email": user.email, "role": user.role, "name": user.name, "phone": user.phone,
+            **{key: details.get(key, "") for key in ("headline", "location", "bio")}}
 
 
 def company_data(company):
-    return {"id": company.id, "name": company.name, "info": company.info, "location": company.location}
+    details = company.details or {}
+    return {"id": company.id, "name": company.name, "info": company.info, "location": company.location,
+            **{key: details.get(key, "") for key in ("industry", "size", "website", "address", "contactEmail", "contactPhone")}}
 
 
-def job_data(job, db):
-    company = db.get(Company, job.company_id)
+def job_data(job, db, company=None):
+    company = company or db.get(Company, job.company_id)
     return {
         "id": job.id, "title": job.title, "company": company.name,
         "companyInfo": company.info, "category": job.category, "location": job.location,
+        "companyProfile": company_data(company),
         "salary": job.salary, "mark": "".join(word[0] for word in company.name.split()[:2]).upper(),
         "color": "#e6f6ef", "description": job.description, "requirements": job.requirements,
         "benefits": job.benefits, "skills": job.skills, "experience": job.experience,
         "workingHours": job.working_hours, "weights": job.weights, "revision": job.revision,
         "isOpen": job.is_open, "createdAt": timestamp(job.created_at),
+        "rubric": job.rubric, "rubricConfirmed": job.rubric_confirmed,
     }
 
 
@@ -33,34 +42,57 @@ def cv_data(cv):
     return {"id": cv.id, "filename": cv.filename, "createdAt": timestamp(cv.created_at)}
 
 
-def analysis_data(analysis, revision, candidate_name=None, include_debug=False):
+def analysis_data(analysis, revision, candidate_name=None, include_debug=False, current_model=None):
     return {
         "id": analysis.id, "applicationId": analysis.application_id, "candidateName": candidate_name, "status": analysis.status,
-        "revision": analysis.revision, "stale": analysis.revision != revision,
+        "revision": analysis.revision, "stale": (analysis.revision != revision or analysis.prompt_version != PROMPT_VERSION
+                                                 or (current_model is not None and analysis.model != current_model)),
         "score": analysis.score, "result": analysis.result, "error": analysis.error,
         **({"debugOutput": analysis.debug_output} if include_debug else {}),
         "model": analysis.model.split(":", 2)[-1] if analysis.model.startswith("nine_router:") else analysis.model,
         "provider": "nine_router" if analysis.model.startswith("nine_router:") else "gemini",
         "promptVersion": analysis.prompt_version,
+        "rubric": analysis.snapshot.get("rubric", []),
         "updatedAt": timestamp(analysis.updated_at),
     }
 
 
-def application_data(application, db):
-    job = db.get(Job, application.job_id)
-    cv = db.get(CV, application.cv_id)
-    analysis = db.scalar(select(Analysis).where(Analysis.application_id == application.id).order_by(Analysis.created_at.desc()))
+def application_data(application, db, settings=None, related=None):
+    job = related["jobs"][application.job_id] if related is not None else db.get(Job, application.job_id)
+    cv = related["cvs"][application.cv_id] if related is not None else db.get(CV, application.cv_id)
+    analysis = related["analyses"].get(application.id) if related is not None else db.scalar(select(Analysis).where(Analysis.application_id == application.id).order_by(Analysis.created_at.desc(), Analysis.id.desc()))
     return {
         "id": application.id, "jobId": job.id, "jobTitle": job.title,
         "candidateName": application.candidate_name, "source": application.source,
         "cover": application.cover, "aiConsent": application.ai_consent,
         "status": application.status, "createdAt": timestamp(application.created_at),
-        "cv": cv_data(cv), "analysis": analysis_data(analysis, job.revision) if analysis else None,
+        "cv": cv_data(cv), "analysis": analysis_data(analysis, job.revision, current_model=settings.analysis_model if settings else None) if analysis else None,
     }
 
 
-def paginate(db, statement, convert, page=1, page_size=20):
+def paginate(db, statement, convert, page=1, page_size=20, batch_convert=None):
     from sqlalchemy import func
     total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
     rows = db.scalars(statement.offset((page - 1) * page_size).limit(page_size)).all()
-    return {"items": [convert(row) for row in rows], "total": total, "page": page, "pageSize": page_size}
+    return {"items": batch_convert(rows) if batch_convert else [convert(row) for row in rows], "total": total, "page": page, "pageSize": page_size}
+
+
+def paginate_jobs(db, statement, page=1, page_size=20):
+    def convert(rows):
+        companies = {row.id: row for row in db.scalars(select(Company).where(Company.id.in_({job.company_id for job in rows}))).all()} if rows else {}
+        return [job_data(row, db, companies[row.company_id]) for row in rows]
+    return paginate(db, statement, None, page, page_size, batch_convert=convert)
+
+
+def paginate_applications(db, statement, settings, page=1, page_size=20):
+    def convert(rows):
+        if not rows:
+            return []
+        ids = [row.id for row in rows]
+        jobs = {row.id: row for row in db.scalars(select(Job).options(load_only(Job.id, Job.title, Job.revision)).where(Job.id.in_({item.job_id for item in rows}))).all()}
+        cvs = {row.id: row for row in db.scalars(select(CV).options(load_only(CV.id, CV.filename, CV.created_at)).where(CV.id.in_({item.cv_id for item in rows}))).all()}
+        latest = select(Analysis.id, func.row_number().over(partition_by=Analysis.application_id, order_by=(Analysis.created_at.desc(), Analysis.id.desc())).label("position")).where(Analysis.application_id.in_(ids)).subquery()
+        analyses = {row.application_id: row for row in db.scalars(select(Analysis).options(defer(Analysis.debug_output)).join(latest, Analysis.id == latest.c.id).where(latest.c.position == 1)).all()}
+        related = {"jobs": jobs, "cvs": cvs, "analyses": analyses}
+        return [application_data(row, db, settings, related) for row in rows]
+    return paginate(db, statement, None, page, page_size, batch_convert=convert)

@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { ChoiceCards } from "../components/Choices";
 import { useAuth } from "../auth";
 import { authClient } from "../lib/api";
 import { ErrorNotice, Logo } from "../components/Common";
 import type { Role } from "../types";
+import { validateSignup } from "../lib/registration";
 
 export function AuthPage({ register }: { register: boolean }) {
   const { user } = useAuth();
@@ -16,6 +18,7 @@ export function AuthPage({ register }: { register: boolean }) {
     [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setError("");
     setMessage("");
     if (register && password !== confirm) {
@@ -31,14 +34,14 @@ export function AuthPage({ register }: { register: boolean }) {
         );
       if (register) {
         const response = await client.auth.signUp({
-          email: email.trim(),
+          email: email.trim().toLowerCase(),
           password,
           options: {
-            data: { role, name },
+            data: { role, name: name.trim() },
             emailRedirectTo: window.location.origin,
           },
         });
-        if (response.error) throw response.error;
+        validateSignup(response);
         if (response.data.session) window.location.hash = "#/";
         else
           setMessage(
@@ -46,7 +49,7 @@ export function AuthPage({ register }: { register: boolean }) {
           );
       } else {
         const response = await client.auth.signInWithPassword({
-          email: email.trim(),
+          email: email.trim().toLowerCase(),
           password,
         });
         if (response.error)
@@ -97,16 +100,10 @@ export function AuthPage({ register }: { register: boolean }) {
                   autoComplete="name"
                 />
               </label>
-              <label>
-                Bạn là
-                <select
-                  value={role}
-                  onChange={(event) => setRole(event.target.value as Role)}
-                >
-                  <option value="candidate">Ứng viên</option>
-                  <option value="recruiter">Nhà tuyển dụng</option>
-                </select>
-              </label>
+              <ChoiceCards label="Bạn là" value={role} onChange={value => setRole(value as Role)} options={[
+                { value: "candidate", label: "Ứng viên", description: "Khám phá việc làm, gửi CV và theo dõi ứng tuyển." },
+                { value: "recruiter", label: "Nhà tuyển dụng", description: "Đăng tin, tiếp nhận hồ sơ và đối chiếu với AI." },
+              ]} />
             </>
           )}
           <label>

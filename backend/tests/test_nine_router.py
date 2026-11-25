@@ -15,6 +15,7 @@ from .test_workflows import apply
 
 
 def router_settings(**kwargs):
+    kwargs.setdefault("ai_interval", 0)
     return Settings(ai_provider="nine_router", nine_router_base_url="https://router.example.invalid/v1",
                     nine_router_api_key="test-server-secret", nine_router_model="HR-TECH", **kwargs)
 

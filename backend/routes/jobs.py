@@ -5,7 +5,7 @@ from ..ai import job_snapshot
 from ..auth import recruiter
 from ..database import get_db
 from ..models import Company, Job
-from ..presenters import job_data, paginate
+from ..presenters import job_data, paginate, paginate_jobs, company_data
 from ..schemas import JobInput
 
 router = APIRouter(prefix="/api")
@@ -37,13 +37,20 @@ def list_jobs(q: str = Query("", max_length=100), location: str = "Tất cả đ
         statement = statement.where(Job.location == location)
     if category != "Tất cả":
         statement = statement.where(Job.category == category)
-    return paginate(db, statement.order_by(Job.created_at.desc(), Job.id), lambda row: job_data(row, db), page, pageSize)
+    return paginate_jobs(db, statement.order_by(Job.created_at.desc(), Job.id), page, pageSize)
 
 
 @router.get("/me/jobs")
 def my_jobs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
     statement = select(Job).join(Company).where(Company.owner_id == user.id).order_by(Job.created_at.desc())
-    return paginate(db, statement, lambda row: job_data(row, db), page, pageSize)
+    return paginate_jobs(db, statement, page, pageSize)
+
+
+@router.get("/me/recruiter-overview")
+def recruiter_overview(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
+    company = db.scalar(select(Company).where(Company.owner_id == user.id))
+    statement = select(Job).join(Company).where(Company.owner_id == user.id).order_by(Job.created_at.desc(), Job.id)
+    return {"company": company_data(company) if company else None, "jobs": paginate_jobs(db, statement, page, pageSize)}
 
 
 @router.get("/jobs/{job_id}")
@@ -55,6 +62,7 @@ def assign_job(job, body):
     data = body.model_dump()
     data["working_hours"] = data.pop("workingHours")
     data["is_open"] = data.pop("isOpen")
+    data["rubric_confirmed"] = data.pop("rubricConfirmed")
     for key, value in data.items():
         setattr(job, key, value)
 

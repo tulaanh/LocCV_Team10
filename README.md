@@ -2,7 +2,11 @@
 
 React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc NineRouter với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
 
+Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). 117 ca backend, 14 ca frontend và 22 luồng trình duyệt đạt; chưa có đánh giá độ chính xác AI thật cho rubric v3. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend; “Danh sách ngắn” chỉ là chọn để xem xét tiếp. AI không tự quyết định trạng thái.
+
 ## Chạy trên Windows
+
+Nếu đã cài đặt, dùng `.\scripts\start_backend.ps1` để chạy backend. Nếu backend đã chạy, lệnh báo địa chỉ để mở và không tạo thêm server trùng cổng. Sau khi sửa mã nguồn hoặc `.env`, dùng `.\scripts\start_backend.ps1 -Restart`. Script tự tìm PID hiện tại, chỉ dừng backend của repository này; không dùng lại PID từ lần chạy cũ. Giữ terminal mở sau khi khởi động.
 
 Yêu cầu Python 3.13 và Node.js 22.12+ (Node 22 được dùng khi deploy). Mở PowerShell tại thư mục repository:
 
@@ -35,13 +39,23 @@ Trên macOS/Linux, dùng `source .venv/bin/activate` thay cho Activate.ps1. Các
 
 ## Chức năng
 
+### Rubric theo từng yêu cầu JD và bộ nhãn độc lập
+
+Bản cập nhật 12/11/2026 dùng prompt `cv-match-v3`. Trong form Đăng/Sửa tin, thêm yêu cầu rubric, quy tắc đầy đủ/một phần, mức bắt buộc/ưu tiên và trọng số tổng 100%, rồi xác nhận. Kết quả AI đối chiếu từng yêu cầu kèm bằng chứng; backend tính điểm theo trạng thái, cảnh báo yêu cầu bắt buộc cần xác minh và không tự loại ứng viên. Tin chưa có rubric tiếp tục dùng ba nhóm cũ. Chạy `python -m alembic upgrade head` để thêm hai cột rubric; kết quả prompt trước đó cần phân tích lại.
+
+Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người trong `artifacts/benchmark-v1`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, MAE cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo AI thật cho v3; điểm trong báo cáo 11/11 thuộc bản cũ.
+
 - Ứng viên: đăng ký/đăng nhập, hồ sơ, CV, tìm/lưu việc, ứng tuyển, theo dõi trạng thái.
+- Career Lab: nhập kỹ năng để xem tỷ lệ khớp và kỹ năng còn thiếu ở từng tin, hỗ trợ tên tương đương như JS/JavaScript, TS/TypeScript, ReactJS/React. Đây là đối chiếu từ khóa, không phải điểm AI; không lưu kỹ năng nhập vào tài khoản.
+- Chọn tối đa 3 việc làm để so sánh lương, địa điểm, kinh nghiệm, thời gian làm việc và kỹ năng; giữ lựa chọn khi tìm kiếm/chuyển trang trong danh sách hiện tại.
 - Nhà tuyển dụng: doanh nghiệp, tạo/sửa/đóng tin, nhận hồ sơ, nhập tối đa 10 CV mỗi đợt, chấm điểm, giải thích, trạng thái và CSV.
-- File PDF có văn bản/DOCX tối đa 5 MB, PDF tối đa 50 trang và tối đa 30.000 ký tự; không hỗ trợ DOC, OCR hoặc PDF mã hóa.
+- File PDF/DOCX tối đa 5 MB, PDF tối đa 50 trang và tối đa 30.000 ký tự; không hỗ trợ DOC hoặc PDF mã hóa. PDF thiếu lớp chữ được thử bộ đọc thứ hai và OCR local tối đa 5 trang, giới hạn 45 giây/file. OCR có thể sai ký tự/dấu tiếng Việt; có thể dùng Nhập nội dung CV khi cần văn bản chính xác.
 - AI theo đồng ý của người dùng; tiêu chí kỹ năng/kinh nghiệm/dự án với trọng số mặc định 50/30/20. Yêu cầu mới tách kết quả mới, lỗi AI không thành điểm 0.
 - Dữ liệu và hàng đợi lưu DB, CV private, URL tải 60 giây. Một process/worker; chưa hỗ trợ scale nhiều replica.
 
 ## Kiểm thử
+
+Kết quả rà soát mới nhất, các lỗi đã sửa và các hạng mục còn thiếu: [SYSTEM_REVIEW](docs/SYSTEM_REVIEW.md). Ngày 11/11/2026, khóa NineRouter mới đã xác thực và có 3 kết quả AI thật hợp lệ. Đánh giá chưa đủ mẫu do hạn mức 20 lượt/ngày; chưa đủ cơ sở kết luận độ chính xác. Không đưa khóa vào file mẫu hoặc frontend.
 
 ```powershell
 python -m pytest -q
@@ -62,8 +76,45 @@ python -m backend.evaluate
 
 Lệnh đầu tạo 15 CV DOCX giả lập + 3 yêu cầu tuyển dụng + nhãn kỳ vọng trong `artifacts/synthetic`. Lệnh sau cần API key của provider đã chọn, gọi AI thật và ghi `artifacts/evaluation.json`; hỗ trợ chạy lại bằng kết quả cache, tách riêng provider/endpoint/model. Mục tiêu xếp hạng ≥80% cặp so sánh và đủ độ bao phủ; không báo đạt nếu chưa chạy thực tế.
 
+Worker, preflight và evaluation dùng chung hạn mức AI trong DB; fallback định dạng cũng tính lượt. Evaluation dùng cùng cách che thông tin liên hệ với worker và bỏ qua các CV chưa gọi khi gặp lỗi xác thực/quota. Dashboard tuyển dụng hiển thị hạn mức chung theo ngày UTC; trạng thái đã bật chỉ phản ánh cấu hình, không bảo đảm provider đang kết nối được.
+
+Nếu máy khác chạy được nhưng máy bạn báo AI từ chối truy cập, đối chiếu `AI_PROVIDER`, `NINE_ROUTER_BASE_URL`, `NINE_ROUTER_MODEL` và khóa do chính router đó cấp. Mỗi máy có `.env` riêng; sau khi đổi cấu hình phải khởi động lại backend. Kiểm tra xác thực mà không gửi CV hoặc gọi model tạo nội dung:
+
+```powershell
+./.venv/Scripts/python.exe -m backend.check_services --check-ai-access
+```
+
+HTTP 401 ở lệnh này là lỗi cổng xác thực, chưa đến bước chấm nội dung CV. Không đưa API key vào chat hoặc file Git. OCR dùng thư viện trong `backend/requirements.txt`; nếu đã cài backend từ trước, chạy lại lệnh cài dependencies. Dockerfile đã thêm thư viện hệ thống cần cho OCR, chưa xác minh Docker build trong môi trường hiện tại.
+
 ## Build và triển khai
+
+Sau khi cập nhật mã nguồn, chạy `python -m alembic upgrade head` để tạo bảng đối chiếu `analysis_reviews` và áp dụng ràng buộc email duy nhất (bỏ qua chữ hoa/thường và khoảng trắng hai đầu). Migration mới nối hai nhánh migration CV dạng text và debug AI. Nếu dữ liệu cũ có email trùng, migration dừng và giữ nguyên các tài khoản để người quản lý đối chiếu trước khi chạy lại; không tự xóa hồ sơ.
 
 `npm run build` tạo `dist`. Backend phục vụ `dist` và API cùng origin. Dockerfile/`render.yaml` chuẩn bị deploy Render với Supabase PostgreSQL + private Storage; xem [DEPLOYMENT](docs/DEPLOYMENT.md).
 
 Tài liệu: [kế hoạch](PLAN.md), [kiến trúc và sơ đồ dữ liệu](docs/ARCHITECTURE.md), [báo cáo xác minh](docs/VERIFICATION.md), [kịch bản demo](docs/DEMO.md).
+
+## Bộ bàn giao sản phẩm
+
+- [Bản đọc trước kiến trúc](docs/ARCHITECTURE_BRIEF.md).
+- [Sản phẩm 2 – Báo cáo sản phẩm](docs/PRODUCT_REPORT.md).
+- [Quy trình xác thực chất lượng AI](docs/AI_VALIDATION.md).
+- [Hướng dẫn sử dụng và bàn giao](docs/HANDOVER.md).
+
+Nhà tuyển dụng mở **Xem giải thích → Đối chiếu trước khi quyết định** để xem văn bản CV, yêu cầu đã chụp tại thời điểm chấm và lưu điểm/nhận xét của người kiểm tra. Dashboard thống kê toàn bộ hồ sơ của vị trí, trạng thái xử lý và độ lệch điểm trên các phản hồi đã lưu. Trang **Về AI** giải thích cách tính điểm và giới hạn cho người dùng.
+
+## Giao diện lựa chọn và đối chiếu AI
+
+Phần đối chiếu gồm ba bước: đọc nguồn/bằng chứng, chọn nhận định bằng thẻ có mô tả, ghi điểm và cơ sở. Đồng ý/không đồng ý là nhận định về kết quả AI, khác với mức đáp ứng từng yêu cầu và trạng thái tuyển dụng. Cần xác minh thêm cho phép lưu mà chưa có điểm; chỉ các phản hồi có điểm mới tham gia tính MAE trên dashboard. Menu địa điểm, ngành nghề, nhóm yêu cầu, mức quan trọng và trạng thái hồ sơ dùng chung giao diện có mô tả phù hợp, hỗ trợ bàn phím. Migration hiện hành: `20261112_optional_review_score`. Sau cập nhật chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart`.
+
+## Hồ sơ và trải nghiệm sử dụng
+
+Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, thư viện CV và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực, giới thiệu và CV; hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp, không hiển thị thư viện CV ứng viên. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích rubric và ví dụ theo trọng số từng yêu cầu. Migration hiện hành: `20261112_profile_details`; chạy Alembic, build frontend và restart backend sau cập nhật.
+
+## Tối ưu tải dữ liệu và nộp CV
+
+Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET công khai được gộp khi trùng và lưu tạm trong RAM trình duyệt 15 giây (tối đa 40 truy vấn); thao tác ghi thành công xóa cache này. Không cache CV/hồ sơ riêng tư. Backend tải doanh nghiệp và kết quả phân tích theo lô, phân trang bảng xếp hạng bằng SQL; dùng chung HTTP connection pool cho Auth/Storage và gzip cho phản hồi lớn. Mỗi yêu cầu riêng tư vẫn xác minh token. Dashboard dùng endpoint tổng quan gộp và polling không chồng, dừng tải khi tab ẩn, cập nhật nhanh khi có AI đang xử lý.
+
+Ứng viên có thể chọn Dùng CV đã lưu trong form ứng tuyển để bỏ qua tải/đọc lại file; file mới vẫn được kiểm tra đầy đủ. Form hiển thị đang tải/đọc CV hoặc đang gửi hồ sơ thay vì phần trăm tiến độ giả. PDF scan vẫn cần OCR, thời gian còn phụ thuộc file, mạng và dịch vụ bên ngoài. Tiêu chí rubric trong JD được thu gọn mặc định, mở Cách hồ sơ được đánh giá để xem chi tiết.
+
+Đo truy vấn với `python -m scripts.measure_queries` trên SQLite giả lập 20 bản ghi: việc làm 22 → 3 SELECT, hồ sơ 65 → 8 SELECT. Đây là số lượt truy vấn, không phải tỷ lệ tăng tốc thực tế; số đo thời gian cục bộ/mạng biến động và không bảo đảm độ trễ production.

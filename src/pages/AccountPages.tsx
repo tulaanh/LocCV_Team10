@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
-import { ErrorNotice, Loading, Pager } from "../components/Common";
+import { ErrorNotice, Loading, Pager, Modal } from "../components/Common";
 import { api, downloadCV, json } from "../lib/api";
 import {
   analysisStatuses,
@@ -8,32 +8,45 @@ import {
   statuses,
   validateCV,
 } from "../lib/format";
-import type { Application, CV, Page } from "../types";
+import { CompanyEditor } from "../components/CompanyEditor";
+import { FilePicker } from "../components/FilePicker";
+import type { Application, CV, Page, Company } from "../types";
 
 export function HistoryPage() {
+  const { aiEnabled } = useAuth();
   const [data, setData] = useState<Page<Application> | null>(null),
     [page, setPage] = useState(1),
     [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      api<Page<Application>>(`/me/applications?page=${page}`)
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 15000;
+    const load = () => {
+      if (inFlight || !alive) return;
+      if (document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
+      inFlight = true;
+      return api<Page<Application>>(`/me/applications?page=${page}`)
         .then((result) => {
           if (alive) {
             setData(result);
             setError("");
+            delay = aiEnabled !== false && result.items.some(item => item.analysis && ["pending", "running"].includes(item.analysis.status)) ? 2000 : 15000;
           }
         })
         .catch((reason) => {
           if (alive) setError(reason.message);
-        });
+        }).finally(() => { inFlight = false; if (alive) timer = setTimeout(load, delay); });
+    };
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
+    document.addEventListener("visibilitychange", visible);
     return () => {
       alive = false;
-      clearInterval(timer);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
     };
-  }, [page]);
+  }, [page, aiEnabled]);
   return (
     <main className="workspace container">
       <h1>Hồ sơ đã nộp</h1>
@@ -71,7 +84,7 @@ export function HistoryPage() {
                   {!item.aiConsent
                     ? "Bạn đã chọn xem xét thủ công."
                     : item.analysis?.stale
-                      ? "Yêu cầu tuyển dụng đã thay đổi, kết quả AI cũ cần đánh giá lại."
+                      ? "Yêu cầu hoặc cấu hình AI đã thay đổi, kết quả cũ cần đánh giá lại."
                       : item.analysis
                         ? `AI: ${analysisStatuses[item.analysis.status]}${item.analysis.score !== null ? ` · ${item.analysis.score}/100` : ""}`
                         : "Chưa có kết quả AI."}
@@ -99,152 +112,72 @@ export function HistoryPage() {
 
 export function ProfilePage() {
   const { user, refresh } = useAuth();
-  const [name, setName] = useState(user?.name || ""),
-    [phone, setPhone] = useState(user?.phone || "");
-  const [error, setError] = useState(""),
-    [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
-  const [cvs, setCVs] = useState<Page<CV> | null>(null),
-    [page, setPage] = useState(1),
-    [version, setVersion] = useState(0);
+  const candidate = user?.role === "candidate";
+  const [draft, setDraft] = useState({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
+  const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
+  const [cvs, setCVs] = useState<Page<CV> | null>(null), [page, setPage] = useState(1), [version, setVersion] = useState(0);
+  const [company, setCompany] = useState<Company | null>(null), [companyLoaded, setCompanyLoaded] = useState(false), [editingCompany, setEditingCompany] = useState(false);
   useEffect(() => {
-    setName(user?.name || "");
-    setPhone(user?.phone || "");
+    setDraft({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   }, [user?.id]);
   useEffect(() => {
-    api<Page<CV>>(`/cvs?page=${page}`)
-      .then(setCVs)
-      .catch((reason) => setError(reason.message));
-  }, [page, version]);
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await api("/me", json("PATCH", { name, phone }));
-      await refresh();
-      setMessage("Đã cập nhật hồ sơ.");
-    } catch (reason) {
-      setError((reason as Error).message);
-    } finally {
-      setBusy(false);
+    const controller = new AbortController();
+    if (candidate) {
+      void api<Page<CV>>(`/cvs?page=${page}`, { signal: controller.signal }).then(setCVs).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
+    } else if (user?.role === "recruiter") {
+      void api<Company | null>("/me/company", { signal: controller.signal }).then(value => { setCompany(value); setCompanyLoaded(true); }).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
     }
+    return () => controller.abort();
+  }, [candidate, user?.id, page, version]);
+  function field(key: keyof typeof draft, value: string) { setDraft(old => ({ ...old, [key]: value })); setMessage(""); }
+  async function save(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try { await api("/me", json("PATCH", draft)); await refresh(); setMessage("Đã cập nhật hồ sơ."); }
+    catch (reason) { setError((reason as Error).message); }
+    finally { setBusy(false); }
   }
   async function upload(file: File | undefined) {
     if (!file) return;
-    const invalid = validateCV(file);
-    if (invalid) {
-      setError(invalid);
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      await api("/cvs", { method: "POST", body: form });
-      setVersion((value) => value + 1);
-    } catch (reason) {
-      setError((reason as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const invalid = validateCV(file); if (invalid) { setError(invalid); return; }
+    setBusy(true); setError(""); setMessage("");
+    try { const form = new FormData(); form.append("file", file); await api("/cvs", { method: "POST", body: form }); setPage(1); setVersion(value => value + 1); setMessage("Đã thêm CV vào thư viện của bạn."); }
+    catch (reason) { setError((reason as Error).message); }
+    finally { setBusy(false); }
   }
   async function remove(id: string) {
-    setError("");
-    try {
-      await api(`/cvs/${id}`, { method: "DELETE" });
-      setVersion((value) => value + 1);
-    } catch (reason) {
-      setError((reason as Error).message);
-    }
+    setError(""); setMessage(""); setBusy(true);
+    try { await api(`/cvs/${id}`, { method: "DELETE" }); if (cvs?.items.length === 1 && page > 1) setPage(page - 1); setVersion(value => value + 1); }
+    catch (reason) { setError((reason as Error).message); }
+    finally { setBusy(false); }
   }
-  return (
-    <main className="workspace container">
-      <h1>Hồ sơ tài khoản</h1>
-      <ErrorNotice message={error} />
-      {message && (
-        <p className="success-note" role="status">
-          {message}
-        </p>
-      )}
-      <section className="panel">
-        <p className="muted">
-          {user?.email} ·{" "}
-          {user?.role === "candidate" ? "Ứng viên" : "Nhà tuyển dụng"}
-        </p>
-        <form className="stack-form" onSubmit={save}>
-          <label>
-            Họ và tên
-            <input
-              required
-              maxLength={120}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label>
-            Số điện thoại
-            <input
-              type="tel"
-              maxLength={40}
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </label>
-          <button className="primary" disabled={busy}>
-            Lưu thông tin
-          </button>
-        </form>
-      </section>
-      <section className="panel">
-        <h2>CV đã tải lên</h2>
-        <p className="muted">
-          Chỉ xóa được CV chưa gắn với hồ sơ ứng tuyển. PDF có văn bản hoặc
-          DOCX, tối đa 5 MB.
-        </p>
-        <label className="upload-label">
-          Tải thêm CV
-          <input
-            type="file"
-            accept=".pdf,.docx"
-            disabled={busy}
-            onChange={(event) => {
-              void upload(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
-        </label>
-        {cvs && (
-          <>
-            <ul className="cv-library">
-              {cvs.items.map((cv) => (
-                <li key={cv.id}>
-                  <span>{cv.filename}</span>
-                  <button
-                    className="text-button"
-                    onClick={() =>
-                      void downloadCV(cv.id).catch((reason) =>
-                        setError(reason.message),
-                      )
-                    }
-                  >
-                    Tải xuống
-                  </button>
-                  <button
-                    className="danger-button"
-                    onClick={() => void remove(cv.id)}
-                  >
-                    Xóa
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <Pager data={cvs} onPage={setPage} />
-          </>
-        )}
-      </section>
-    </main>
-  );
+  return <main className="workspace container account-profile">
+    <header className="profile-hero"><span className="profile-avatar" aria-hidden="true">{(user?.name || user?.email || "CV").split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
+      <div><span className="section-kicker">{candidate ? "KHÔNG GIAN ỨNG VIÊN" : "TÀI KHOẢN NHÀ TUYỂN DỤNG"}</span><h1>{candidate ? "Hồ sơ ứng viên" : "Hồ sơ nhà tuyển dụng"}</h1><p>{candidate ? "Giới thiệu chuyên môn và chuẩn bị CV cho cơ hội tiếp theo." : "Quản lý thông tin người phụ trách và hình ảnh doanh nghiệp."}</p></div>
+      <a className="secondary" href={candidate ? "#/history" : "#/recruiter"}>{candidate ? "Theo dõi ứng tuyển ↗" : "Đến không gian tuyển dụng ↗"}</a>
+    </header>
+    <ErrorNotice message={error} />{message && <p className="success-note" role="status">{message}</p>}
+    <div className="account-layout"><aside className="profile-sidebar"><section className="panel"><span className="section-kicker">THÔNG TIN TÀI KHOẢN</span><h2>{user?.name || "Tài khoản của bạn"}</h2><p className="profile-email">{user?.email}</p><span className="profile-role">{candidate ? "Ứng viên" : "Nhà tuyển dụng"}</span>
+      <p className="muted">Email đăng nhập do tài khoản xác thực quản lý. Cập nhật thông tin liên hệ và giới thiệu ở bên cạnh.</p>
+      <nav aria-label="Lối tắt tài khoản">{candidate ? <><a href="#/">Khám phá việc làm ↗</a><a href="#/saved">Việc làm đã lưu ↗</a></> : <><a href="#/recruiter">Quản lý tin và hồ sơ ↗</a><button type="button" className="text-button" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>Cập nhật doanh nghiệp ↗</button></>}<a href="#/privacy">Quyền riêng tư và dữ liệu ↗</a></nav>
+    </section></aside>
+    <div className="profile-main"><section className="panel"><div className="panel-heading"><div><span className="section-kicker">GIỚI THIỆU BẢN THÂN</span><h2>{candidate ? "Thông tin và chuyên môn" : "Thông tin người phụ trách"}</h2></div></div>
+      <form className="stack-form" onSubmit={save}><div className="form-grid"><label>Họ và tên<input required maxLength={120} autoComplete="name" value={draft.name} onChange={e => field("name", e.target.value)} /></label><label>Số điện thoại<input type="tel" maxLength={40} autoComplete="tel" value={draft.phone} onChange={e => field("phone", e.target.value)} /></label></div>
+        <label>{candidate ? "Vị trí mong muốn / chuyên môn" : "Chức danh / bộ phận"}<input maxLength={160} value={draft.headline} onChange={e => field("headline", e.target.value)} placeholder={candidate ? "Ví dụ: Frontend Developer · React, TypeScript" : "Ví dụ: Chuyên viên tuyển dụng · Phòng nhân sự"} /></label>
+        <label>{candidate ? "Khu vực làm việc mong muốn" : "Khu vực phụ trách"}<input maxLength={120} value={draft.location} onChange={e => field("location", e.target.value)} placeholder="Ví dụ: Hà Nội" /></label>
+        <label>{candidate ? "Giới thiệu ngắn" : "Giới thiệu vai trò"}<textarea rows={4} maxLength={1500} value={draft.bio} onChange={e => field("bio", e.target.value)} placeholder={candidate ? "Tóm tắt kinh nghiệm, thế mạnh và định hướng nghề nghiệp của bạn…" : "Giới thiệu lĩnh vực tuyển dụng và vai trò của bạn trong doanh nghiệp…"} /><small>{draft.bio.length}/1.500 ký tự · Thông tin này không tự thay nội dung CV hoặc yêu cầu công việc.</small></label>
+        <button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thông tin"}</button>
+      </form>
+    </section>
+    {candidate ? <section className="panel"><div className="panel-heading"><div><span className="section-kicker">SẴN SÀNG ỨNG TUYỂN</span><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2></div></div>
+      <p className="muted">PDF/DOCX tối đa 5 MB. PDF ảnh thử OCR tối đa 5 trang; bạn nên kiểm tra văn bản nhận dạng. Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
+      <FilePicker label="Tải thêm CV" disabled={busy} resetAfterPick onFiles={files => void upload(files[0])} />
+      {!cvs && !error && <Loading />}
+      {cvs && <>{cvs.items.length ? <ul className="cv-library">{cvs.items.map(cv => <li key={cv.id}><span className="cv-document-icon" aria-hidden="true">CV</span><span className="cv-library-name"><span>{cv.filename}</span><small>Đã thêm {dateLabel(cv.createdAt)}</small></span><div className="button-row"><button className="text-button" onClick={() => void downloadCV(cv.id).catch(reason => setError(reason.message))}>Tải xuống</button><button className="danger-button" disabled={busy} onClick={() => void remove(cv.id)}>Xóa</button></div></li>)}</ul> : <div className="library-empty"><strong>Chuẩn bị hồ sơ cho cơ hội tiếp theo</strong><p>Thêm CV đầu tiên của bạn bằng nút chọn tệp phía trên.</p></div>}<Pager data={cvs} onPage={setPage} /></>}
+    </section> : <section className="panel"><div className="panel-heading"><div><span className="section-kicker">HÌNH ẢNH NHÀ TUYỂN DỤNG</span><h2>Doanh nghiệp của bạn</h2></div><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
+      {!companyLoaded && !error && <Loading />}
+      {companyLoaded && (company ? <><h3>{company.name}</h3><p className="company-description">{company.info || "Bổ sung giới thiệu để ứng viên hiểu về doanh nghiệp."}</p><dl className="company-facts">{company.industry && <div><dt>Lĩnh vực</dt><dd>{company.industry}</dd></div>}{company.size && <div><dt>Quy mô</dt><dd>{company.size} nhân sự</dd></div>}{company.location && <div><dt>Địa điểm</dt><dd>{company.location}</dd></div>}{company.website && <div><dt>Website</dt><dd><a href={company.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}</dl></> : <p className="muted">Tạo hồ sơ doanh nghiệp để bắt đầu đăng tin. CV ứng viên được quản lý theo từng tin trong không gian tuyển dụng.</p>)}
+    </section>}
+    </div></div>
+    {editingCompany && <Modal title="Thông tin doanh nghiệp" onClose={() => setEditingCompany(false)}><CompanyEditor initial={company} onDone={value => { setCompany(value); setCompanyLoaded(true); setEditingCompany(false); setMessage("Đã cập nhật thông tin doanh nghiệp."); }} /></Modal>}
+  </main>;
 }

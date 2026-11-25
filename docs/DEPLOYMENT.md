@@ -70,6 +70,14 @@ Chạy lệnh với `DATABASE_URL` cùng project, không phải DB local. Seed k
 
 ## 5. Vận hành và rollback
 
+### Chẩn đoán máy chạy được, máy bị từ chối AI
+
+Chạy `python -m backend.check_services --check-ai-access` trên từng máy. Lệnh kiểm tra `/v1/models` bằng khóa trong cấu hình và không gửi CV. Nếu HTTP 401, kiểm tra khóa **của router đúng endpoint đó**, không nhầm với khóa Gemini/OpenAI ở phía upstream; nếu đã sửa `.env`, khởi động lại backend. Nếu xác thực được nhưng alias không được liệt kê, kiểm tra `NINE_ROUTER_MODEL` trong dashboard router. Không dùng việc đổi/bỏ header bảo vệ để bỏ qua xác thực.
+
+### PDF ảnh và OCR
+
+Chạy lại `pip install -r backend/requirements.txt` sau khi cập nhật. PDF chữ dùng pypdf; trang ít chữ thử PDFium rồi OCR local bằng model đóng gói cùng RapidOCR, không gửi ảnh tới dịch vụ ngoài. Giới hạn 5 trang OCR và 45 giây/file; độ chính xác phụ thuộc chất lượng ảnh, model mặc định chưa bảo đảm dấu tiếng Việt. Khi cần chính xác, dùng PDF có lớp chữ/DOCX hoặc nhập nội dung CV. Docker cài thêm `libgl1`, `libglib2.0-0` cho thư viện ảnh. Cần thử lại build và bộ nhớ trên hosting thực tế trước khi deploy.
+
 Render Free có thể ngủ, khởi động lại và có ổ đĩa tạm; mở website trước buổi demo. CV nằm Supabase Storage và DB nằm PostgreSQL nên không phụ thuộc ổ đĩa Render. Chỉ dựa vào kết quả đã lưu khi quota AI hết; không thay bằng điểm giả.
 
 Theo dõi `/api/health`, log `analysis_id/status`, số pending/failed trên dashboard và quota AI Studio. Không bật log nội dung CV, khóa hoặc signed URL. Trước buổi demo xuất bản sao dữ liệu giả lập cần thiết từ Supabase; không coi free tier là có backup bảo đảm.

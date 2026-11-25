@@ -41,7 +41,7 @@ def test_auth_and_ownership(client, job, cv, job_body):
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other")).status_code == 403
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 403
     assert client.get("/api/cvs", headers=headers("other")).json()["total"] == 0
-    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService"}
+    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService", "aiEnabled"}
 
 
 @pytest.mark.parametrize("text", ["", "  ", "a" * 29, "a" * 30001, "\x00" * 30])

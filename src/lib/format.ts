@@ -37,7 +37,7 @@ export const dateLabel = (value: string) =>
   new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Bangkok" });
 export function validateCV(file: File): string | null {
   if (!/\.(pdf|docx)$/i.test(file.name))
-    return "Chỉ hỗ trợ PDF có văn bản và DOCX. Chưa hỗ trợ DOC hoặc PDF scan.";
+    return "Chỉ hỗ trợ PDF và DOCX. Chưa hỗ trợ DOC.";
   if (!file.size || file.size > 5 * 1024 * 1024)
     return "CV phải có dung lượng từ 1 byte đến 5 MB.";
   return null;

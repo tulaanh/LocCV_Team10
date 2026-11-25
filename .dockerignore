@@ -12,4 +12,7 @@ test-results
 playwright-report
 backend/tests
 e2e
+output
+tmp
+.vscode
 .github

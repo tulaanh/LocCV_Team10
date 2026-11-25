@@ -1,4 +1,61 @@
-# Báo cáo triển khai và xác minh — 08/11/2026
+# Xác minh rà soát hệ thống ngày 12/11/2026
+
+Backend 117 ca đạt (5 warning thư viện/reflection SQLite), frontend 14 ca đạt, Playwright 22 luồng đạt; production build thành công. Hai ca backend mới kiểm tra tin đóng chặn toàn bộ đầu vào CV và quyền/lưu bốn trạng thái không thay đổi kết quả AI. Hai luồng trình duyệt mới kiểm tra trạng thái phản hồi ngay, không bị polling ghi đè, rollback khi lỗi, persist qua reload/tài khoản ứng viên và liên kết sai. Dịch vụ ngoài được giả lập; các kết quả này không phải đo độ chính xác model.
+
+PostgreSQL đang ở `20261112_profile_details`, đủ 9 bảng nghiệp vụ bật RLS; private bucket đạt; `/models` xác thực và liệt kê alias đang dùng. npm audit không báo lỗ hổng, pip check không báo dependency hỏng. Không gọi sinh nội dung mới, không đổi hạn mức 20/ngày. Xem [SYSTEM_AUDIT.md](SYSTEM_AUDIT.md) để đọc phạm vi và giới hạn.
+
+Lệnh dừng/khởi động lại backend bị cơ chế duyệt tự động từ chối. Bản build đã tạo, nhưng chưa xác nhận tiến trình đang chạy nạp code backend mới; người vận hành chạy `.\scripts\start_backend.ps1 -Restart`. Không dùng PID cố định.
+
+## Lịch sử xác minh
+
+# Xác minh tối ưu tải dữ liệu
+
+Backend 115 ca đạt, frontend 14 ca đạt, Playwright 20 luồng đạt; build production đạt. Kiểm tra cache gồm gộp GET, hủy một người chờ không hủy người khác, hết TTL, không khôi phục cache cũ sau thao tác ghi và không cache endpoint riêng tư. Kiểm tra trình duyệt chứng minh việc làm vẫn hiển thị khi /api/config đang bị giữ, dùng CV đã lưu không POST file lại, và rubric JD đóng mặc định. Đã kiểm tra lại luồng nộp hồ sơ và polling sau chỉnh nhịp cập nhật.
+
+Dữ liệu giả lập 20 bản ghi: SELECT danh sách việc làm giảm 22 xuống 3, danh sách hồ sơ giảm 65 xuống 8. Xem artifacts/performance-before.json và performance-after.json. Đây là phép đo số truy vấn, không khẳng định thời gian SQLite nhanh hơn; đo mạng thực tế có độ biến động/cold start. Backend đã khởi động lại khi không có nhiệm vụ AI hiện hành chờ/chạy; health 200 và gzip hoạt động. Không gọi thêm model AI.
+
+## Lịch sử xác minh
+
+# Xác minh hồ sơ doanh nghiệp và trải nghiệm sử dụng
+
+Backend 112 ca đạt, frontend 10 ca đạt, Playwright 17 luồng đạt; build production thành công. Sau chỉnh nhỏ về trạng thái tải/chọn file, chạy lại các luồng tuyển dụng, hồ sơ doanh nghiệp và hồ sơ ứng viên trên mobile đạt. Kiểm tra mới gồm lưu hồ sơ theo vai trò, dữ liệu doanh nghiệp xuất hiện công khai trên tin, từ chối website/email không hợp lệ, không xóa trường hồ sơ khi client cũ không gửi, ẩn phân trang một trang và chuyển trang CV thật sự. Migration 20261112_profile_details đã áp dụng. Trang Về AI đã thay quy trình/ví dụ chính bằng rubric. Không gọi thêm model AI thật trong đợt chỉnh giao diện này.
+
+## Lịch sử xác minh
+
+# Xác minh giao diện lựa chọn và đối chiếu
+
+Backend 104 test đạt, frontend 10 test đạt, Playwright 14 luồng đạt, build production đạt. Kiểm tra mới gồm menu dùng bàn phím/Escape trong modal, chọn trạng thái hồ sơ, thẻ nhận định, lưu phản hồi cần xác minh mà chưa chấm điểm, loại phản hồi chưa có điểm khỏi MAE và khôi phục phản hồi trên mobile. Migration thực tế 20261112_optional_review_score đã áp dụng; dữ liệu điểm cũ được giữ nguyên. Kiểm thử dùng dịch vụ AI giả lập, không gọi thêm model thật.
+
+## Lịch sử xác minh
+
+# Xác minh rubric ngày 12/11/2026
+
+Đã thêm rubric theo từng yêu cầu, prompt cv-match-v3, backend tính điểm trạng thái và công cụ benchmark/chấm nhãn độc lập. Migration 20261112_job_rubric đã áp dụng. Bộ khởi đầu 15 CV và 60 ô nhãn/người còn trống, rubric benchmark chưa được con người xác nhận. Chưa chạy đánh giá AI thật cho v3; giữ quota 20/ngày. Xem RUBRIC_AND_BENCHMARK.md.
+
+Toàn bộ 103 kiểm thử backend đạt; 13 E2E đạt, sau cập nhật hướng dẫn/UI chạy lại các ca rubric và hướng dẫn AI đạt. Frontend 10 ca đạt, production build đạt. Các kiểm thử dùng provider giả lập không đo độ chính xác AI thật.
+
+## Nhật ký trước bản rubric
+
+# Xác minh bản hoàn thiện ngày 11/11/2026
+
+- Backend: 83 passed; frontend: 10 passed; Playwright: 12 passed. Build production thành công.
+- Test mới: quyền đọc CV khi kiểm chứng, lưu/cập nhật điểm con người tách điểm AI, dữ liệu thống kê theo revision, luồng đối chiếu trên trình duyệt, trang Về AI mobile.
+- Migration thực tế: 20261111_analysis_reviews, bật RLS bảng mới.
+- API key mới: xác thực thành công, HR-TECH được liệt kê. AI thật: 3/15 CV hợp lệ, 2/27 cặp, 2 cặp đúng; coverage 7,41%, targetMet=false vì hết hạn mức chung 20/ngày. Không kết luận chính xác 100%.
+- Giữ hạn mức theo lựa chọn người vận hành. Chưa chạy Docker build/deploy public mới.
+- Cảnh báo test: deprecation httpx/Starlette và SQLite không reflect được expression index; không có test thất bại trong lần chạy cuối.
+
+## Nhật ký xác minh các lần trước
+
+# Báo cáo triển khai và xác minh
+
+## Cập nhật ngày 11/11/2026
+
+Xem [rà soát và cải thiện hệ thống](SYSTEM_REVIEW.md) để biết thay đổi và bằng chứng mới nhất. Backend đạt 80 test, frontend đạt 10 test; đã mở rộng E2E lên 11 ca. Có kiểm thử OCR thật với PDF chỉ chứa ảnh và PDF trộn chữ/ảnh; giới hạn OCR 5 trang/45 giây. PostgreSQL cloud ở migration mới nhất, đủ 8 bảng bật RLS và bucket CV private.
+
+**AI thật hiện chưa hoạt động với cấu hình xác thực đang có:** NineRouter từ chối quyền truy cập khi chạy evaluation. Kết quả hiện tại không có cặp so sánh nào có đủ điểm; không thể kết luận chất lượng AI. Các lần preflight thành công ghi trong phần lịch sử bên dưới không thay thế kết quả kiểm tra mới này. Khóa trong file mẫu đã được xóa; cần thay khóa hợp lệ ở `.env` và chạy lại đánh giá. Prompt hiện tại là `cv-match-v2`, kết quả prompt cũ cần được phân tích lại.
+
+## Lịch sử kiểm tra ngày 08/11/2026
 
 ## Đã triển khai trong mã nguồn
 

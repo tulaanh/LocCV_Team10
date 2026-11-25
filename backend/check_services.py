@@ -1,25 +1,53 @@
 """Explicit service preflight; --setup-storage creates a private CV bucket."""
 import argparse
 import asyncio
+import json
 
 import httpx
 from sqlalchemy import text
 
-from .ai import make_analyzer, safe_error, validate_evidence
+from .ai import make_analyzer, reserve_ai_request, safe_error, validate_evidence
 from .config import Settings
 from .database import make_database
+
+
+def check_ai_access(settings):
+    """Check the router gate without sending a CV or consuming generation quota."""
+    if settings.ai_provider != "nine_router":
+        raise SystemExit("Use --test-ai to verify the configured Gemini model with fictional data.")
+    if not settings.ai_configured:
+        raise SystemExit("NineRouter endpoint, key or model is missing in .env.")
+    try:
+        response = httpx.get(settings.nine_router_base_url + "/models",
+                             headers={"Authorization": "Bearer " + settings.nine_router_api_key},
+                             timeout=25, follow_redirects=False)
+        response.raise_for_status()
+        data = response.json()
+        models = [row.get("id") for row in data.get("data", []) if isinstance(row, dict)]
+    except Exception as error:
+        raise SystemExit("AI access check failed: " + safe_error(error).encode("ascii", "backslashreplace").decode()) from None
+    return {"provider": settings.ai_provider, "endpoint": settings.nine_router_base_url,
+            "model": settings.ai_model, "authenticated": True, "modelListed": settings.ai_model in models}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup-storage", action="store_true")
     parser.add_argument("--test-ai", action="store_true", help="Makes one AI request with fictional data through the configured provider")
+    parser.add_argument("--check-ai-access", action="store_true", help="Check NineRouter authentication and model listing without sending a CV")
     args = parser.parse_args()
     settings = Settings()
+    settings.validate()
+    if args.check_ai_access:
+        result = check_ai_access(settings)
+        print(json.dumps(result))
+        if not result["modelListed"]:
+            raise SystemExit("Authenticated, but the configured model/alias is not listed. Check NINE_ROUTER_MODEL.")
+        return
     missing = [name for name, value in {"SUPABASE_URL": settings.supabase_url, "SUPABASE_ANON_KEY": settings.supabase_anon_key, "SUPABASE_SERVICE_ROLE_KEY": settings.supabase_service_role_key}.items() if not value]
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))
-    engine, _ = make_database(settings.database_url)
+    engine, sessions = make_database(settings.database_url)
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1 FROM jobs LIMIT 1"))
@@ -48,7 +76,8 @@ def main():
                 raise SystemExit("AI provider configuration is missing.")
             cv_text = "Fictional applicant: React developer with two years of web experience."
             try:
-                result = asyncio.run(make_analyzer(settings).analyze(cv_text, {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.analysis_model))
+                reserve_ai_request(sessions, settings)
+                result = asyncio.run(make_analyzer(settings, lambda: reserve_ai_request(sessions, settings)).analyze(cv_text, {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.analysis_model))
                 validate_evidence(result, cv_text)
             except Exception as error:
                 raise SystemExit("AI preflight failed: " + safe_error(error)) from None

@@ -1,21 +1,33 @@
 import csv
 import io
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import select, func, case
 from sqlalchemy.exc import IntegrityError
 
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
 from ..auth import candidate, recruiter
 from ..database import get_db
 from ..files import make_text_cv, store_upload
-from ..models import Analysis, Application, CV, now
-from ..presenters import analysis_data, application_data, paginate
+from ..models import AIUsage, Analysis, Application, CV, now
+from ..presenters import analysis_data, application_data, paginate, paginate_applications
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
 from .jobs import owned_job, require_job
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/me/ai-status")
+def ai_status(request: Request, user=Depends(recruiter), db=Depends(get_db)):
+    settings = request.app.state.settings
+    day = datetime.now(timezone.utc).date().isoformat()
+    usage = db.get(AIUsage, day)
+    used = usage.requests if usage else 0
+    return {"enabled": settings.ai_configured and settings.worker_enabled,
+            "used": used, "limit": settings.ai_daily_limit, "remaining": max(0, settings.ai_daily_limit - used),
+            "day": day, "timezone": "UTC"}
 
 
 def enqueue(db, application, job, settings):
@@ -57,30 +69,32 @@ def apply(job_id: str, body: ApplicationInput, request: Request, user=Depends(ca
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Bạn đã ứng tuyển vào tin này.") from None
-    return application_data(application, db)
+    return application_data(application, db, request.app.state.settings)
 
 
 @router.get("/jobs/{job_id}/applications")
-def list_applications(job_id: str, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
+def list_applications(job_id: str, request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
     owned_job(db, job_id, user)
-    return paginate(db, select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc()), lambda row: application_data(row, db), page, pageSize)
+    return paginate_applications(db, select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc(), Application.id), request.app.state.settings, page, pageSize)
 
 
 @router.patch("/applications/{application_id}/status")
-def change_status(application_id: str, body: StatusInput, user=Depends(recruiter), db=Depends(get_db)):
+def change_status(application_id: str, body: StatusInput, request: Request, user=Depends(recruiter), db=Depends(get_db)):
     application = db.get(Application, application_id)
     if not application:
         raise HTTPException(404, "Không tìm thấy hồ sơ.")
     owned_job(db, application.job_id, user)
     application.status = body.status
     db.commit()
-    return application_data(application, db)
+    return application_data(application, db, request.app.state.settings)
 
 
 @router.post("/jobs/{job_id}/cv-imports", status_code=201)
 def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...), authorized: bool = Form(False),
                user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
+    if not job.is_open:
+        raise HTTPException(409, "Tin tuyển dụng đã đóng; không nhận thêm CV. Hồ sơ hiện có vẫn được xem xét.")
     if not authorized:
         raise HTTPException(422, "Cần xác nhận quyền sử dụng CV và gửi nội dung sang AI.")
     if not 1 <= len(files) <= 10:
@@ -100,7 +114,7 @@ def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...
             db.flush()
             enqueue(db, application, job, request.app.state.settings)
             db.commit()
-            items.append({"filename": upload.filename, "accepted": True, "application": application_data(application, db)})
+            items.append({"filename": upload.filename, "accepted": True, "application": application_data(application, db, request.app.state.settings)})
         except HTTPException as error:
             db.rollback()
             if cv:
@@ -117,6 +131,8 @@ def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...
 @router.post("/jobs/{job_id}/cv-imports/text", status_code=201)
 def import_text_cv(job_id: str, body: RecruiterCVTextInput, request: Request, user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
+    if not job.is_open:
+        raise HTTPException(409, "Tin tuyển dụng đã đóng; không nhận thêm CV. Hồ sơ hiện có vẫn được xem xét.")
     if not body.authorized:
         raise HTTPException(422, "Cần xác nhận quyền sử dụng CV và gửi nội dung sang AI.")
     cv = make_text_cv(body.text, user.id)
@@ -130,7 +146,7 @@ def import_text_cv(job_id: str, body: RecruiterCVTextInput, request: Request, us
     db.flush()
     enqueue(db, application, job, request.app.state.settings)
     db.commit()
-    return application_data(application, db)
+    return application_data(application, db, request.app.state.settings)
 
 
 @router.post("/jobs/{job_id}/analyses", status_code=202)
@@ -162,11 +178,16 @@ def ranked_tasks(db, job, settings):
 def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100),
                  user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
-    tasks = ranked_tasks(db, job, request.app.state.settings)
-    counts = {status: sum(task.status == status for task in tasks) for status in ("pending", "running", "completed", "failed")}
+    filters = [Analysis.job_id == job.id, Analysis.revision == job.revision,
+               Analysis.model == request.app.state.settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION]
+    grouped = dict(db.execute(select(Analysis.status, func.count()).where(*filters).group_by(Analysis.status)).all())
+    counts = {status: grouped.get(status, 0) for status in ("pending", "running", "completed", "failed")}
     start = (page - 1) * pageSize
-    return {"items": [analysis_data(task, job.revision, db.get(Application, task.application_id).candidate_name, include_debug=True) for task in tasks[start:start + pageSize]],
-            "total": len(tasks), "page": page, "pageSize": pageSize, "counts": counts, "revision": job.revision}
+    tasks = db.scalars(select(Analysis).where(*filters).order_by(case((Analysis.status == "completed", 0), else_=1),
+        Analysis.score.desc().nullslast(), Analysis.created_at, Analysis.id).offset(start).limit(pageSize)).all()
+    names = dict(db.execute(select(Application.id, Application.candidate_name).where(Application.id.in_([task.application_id for task in tasks]))).all()) if tasks else {}
+    return {"items": [analysis_data(task, job.revision, names.get(task.application_id), include_debug=True) for task in tasks],
+            "total": sum(counts.values()), "page": page, "pageSize": pageSize, "counts": counts, "revision": job.revision}
 
 
 def csv_safe(value):

@@ -11,3 +11,5 @@ __pycache__/
 playwright-report/
 test-results/
 artifacts/
+output/
+tmp/

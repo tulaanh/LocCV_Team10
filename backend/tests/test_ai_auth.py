@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from backend.ai import AnalysisWorker, GeminiAnalyzer, safe_error, validate_evidence, weighted_score
-from backend.auth import get_identity
+from backend.auth import Identity, get_identity
 from backend.config import Settings
 from backend.main import create_app
 from backend.models import Analysis, User
@@ -23,7 +23,7 @@ def test_missing_and_expired_auth_is_never_demo(client, app, monkeypatch):
     app.dependency_overrides.clear()
     assert client.get("/api/me", headers=headers("candidate")).status_code == 503
     app.state.settings = replace(app.state.settings, supabase_url="https://auth.invalid", supabase_anon_key="public")
-    monkeypatch.setattr("backend.auth.httpx.get", lambda *args, **kwargs: httpx.Response(401))
+    monkeypatch.setattr(app.state.service_http, "get", lambda *args, **kwargs: httpx.Response(401))
     assert client.get("/api/me", headers=headers("expired")).status_code == 401
 
 
@@ -34,10 +34,35 @@ def test_verified_auth_stores_role_once(client, app, monkeypatch):
     def verify(url, headers, timeout):
         assert headers["Authorization"] == "Bearer verified"
         return httpx.Response(200, json={"id": "verified-user", "email": "verified@example.invalid", "user_metadata": metadata})
-    monkeypatch.setattr("backend.auth.httpx.get", verify)
+    monkeypatch.setattr(app.state.service_http, "get", verify)
     assert client.get("/api/me", headers=headers("verified")).json()["role"] == "candidate"
     metadata["role"] = "recruiter"
     assert client.get("/api/me", headers=headers("verified")).json()["role"] == "candidate"
+
+
+def test_email_normalization_and_conflicting_identity_return_409(client, app):
+    app.dependency_overrides[get_identity] = lambda: Identity("first", " Person@Example.invalid ", "candidate")
+    first = client.get("/api/me")
+    assert first.status_code == 200
+    assert first.json()["email"] == "person@example.invalid"
+    app.dependency_overrides[get_identity] = lambda: Identity("second", "PERSON@example.invalid", "recruiter")
+    response = client.get("/api/me")
+    assert response.status_code == 409
+    # A failed insert must not change the original account or create another.
+    with app.state.sessions() as db:
+        assert db.get(User, "second") is None
+        assert db.get(User, "first").role == "candidate"
+
+
+def test_database_rejects_case_and_space_variants(app):
+    from sqlalchemy.exc import IntegrityError
+    with app.state.sessions() as db:
+        db.add(User(id="first", email="Person@example.invalid", role="candidate"))
+        db.commit()
+        db.add(User(id="second", email=" person@EXAMPLE.invalid ", role="candidate"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
 
 
 def test_model_timeout_fails_without_zero_score(client, app, job, cv):

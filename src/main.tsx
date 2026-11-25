@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthProvider, useAuth } from "./auth";
 import { Header, ErrorNotice, Loading, Logo } from "./components/Common";
@@ -6,9 +6,13 @@ import { JobDetail } from "./JobDetail";
 import { HistoryPage, ProfilePage } from "./pages/AccountPages";
 import { AuthPage } from "./pages/AuthPage";
 import { JobsPage } from "./pages/JobsPage";
-import { RecruiterPage } from "./pages/RecruiterPage";
 import "./style.css";
 import "./workspace.css";
+import "./discovery.css";
+import "./refinement.css";
+
+const RecruiterPage = lazy(() => import("./pages/RecruiterPage").then(module => ({ default: module.RecruiterPage })));
+const AIGuidePage = lazy(() => import("./pages/AIGuidePage").then(module => ({ default: module.AIGuidePage })));
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
@@ -33,8 +37,10 @@ function App() {
   else if (protectedPage && !user) content = <AuthPage register={false} />;
   else if (path === "/login" || path === "/register")
     content = <AuthPage key={path} register={path === "/register"} />;
-  else if (path.startsWith("/jobs/"))
-    content = <JobDetail key={path} id={decodeURIComponent(path.slice(6))} />;
+  else if (path.startsWith("/jobs/")) {
+    try { content = <JobDetail key={path} id={decodeURIComponent(path.slice(6))} />; }
+    catch { content = <main className="workspace container"><div className="empty" role="alert"><h1>Liên kết không hợp lệ</h1><p>Địa chỉ tin tuyển dụng bị sai định dạng.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>; }
+  }
   else if (path === "/profile") content = <ProfilePage />;
   else if (path === "/recruiter")
     content =
@@ -54,6 +60,7 @@ function App() {
       ) : (
         <div className="empty">Chức năng dành cho ứng viên.</div>
       );
+  else if (path === "/ai-guide") content = <AIGuidePage />;
   else if (path === "/privacy")
     content = (
       <main className="workspace container">
@@ -87,23 +94,24 @@ function App() {
         </article>
       </main>
     );
-  else content = <JobsPage key="jobs" />;
+  else if (path === "/" || path === "") content = <JobsPage key="jobs" />;
+  else content = <main className="workspace container"><div className="empty"><h1>Không tìm thấy trang</h1><p>Đường dẫn này chưa có trong hệ thống.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>;
   return (
     <>
-      <Header />
+      <Header path={path} />
       {error && (
         <div className="container">
           <ErrorNotice message={error} />
         </div>
       )}
-      {content}
+      <Suspense fallback={<Loading />}>{content}</Suspense>
       <footer>
         <div className="container footer-inner">
           <div>
             <Logo />
             <p>Cùng bạn tìm kiếm bước tiếp theo trong sự nghiệp.</p>
           </div>
-          <a href="#/privacy">Điều khoản dữ liệu · Đồ án LOCCV</a>
+          <div className="footer-links"><a href="#/ai-guide">Hiểu cách AI đánh giá</a><a href="#/privacy">Điều khoản dữ liệu · Đồ án LOCCV</a></div>
         </div>
       </footer>
     </>

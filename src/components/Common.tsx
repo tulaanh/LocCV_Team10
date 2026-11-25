@@ -10,7 +10,7 @@ export function Logo() {
     </span>
   );
 }
-export function Header() {
+export function Header({ path = "/" }: { path?: string }) {
   const { user, logout } = useAuth();
   return (
     <header className="topbar">
@@ -19,22 +19,23 @@ export function Header() {
           <Logo />
         </a>
         <nav aria-label="Điều hướng chính">
-          <a href="#/">Việc làm</a>
+          <a href="#/" aria-current={path === "/" || path.startsWith("/jobs/") ? "page" : undefined}>Việc làm</a>
+          <a href="#/ai-guide" aria-current={path === "/ai-guide" ? "page" : undefined}>Về AI</a>
           {user?.role === "candidate" && (
             <>
-              <a href="#/history">Hồ sơ đã nộp</a>
-              <a href="#/saved">Tin đã lưu</a>
+              <a href="#/history" aria-current={path === "/history" ? "page" : undefined}>Hồ sơ đã nộp</a>
+              <a href="#/saved" aria-current={path === "/saved" ? "page" : undefined}>Tin đã lưu</a>
             </>
           )}
           {user?.role === "recruiter" && (
-            <a href="#/recruiter">Quản lý tuyển dụng</a>
+            <a href="#/recruiter" aria-current={path === "/recruiter" ? "page" : undefined}>Quản lý tuyển dụng</a>
           )}
         </nav>
         <div className="account">
           {user ? (
             <>
-              <a className="account-name" href="#/profile">
-                {user.name || user.email}
+              <a className="account-name" href="#/profile" aria-label="Hồ sơ tài khoản" aria-current={path === "/profile" ? "page" : undefined}>
+                <span className="account-full-name">{user.name || user.email}</span><span className="account-short-name">Hồ sơ</span>
               </a>
               <button
                 onClick={() => {
@@ -79,21 +80,23 @@ export function Pager({
   onPage: (page: number) => void;
 }) {
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  if (pages <= 1) return null;
+  const numbers = Array.from(new Set([1, data.page - 1, data.page, data.page + 1, pages])).filter(value => value > 0 && value <= pages).sort((a, b) => a - b);
   return (
-    <div className="pager">
-      <button disabled={data.page <= 1} onClick={() => onPage(data.page - 1)}>
+    <nav className="pager" aria-label="Phân trang">
+      <span className="pager-summary">{(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)} / {data.total} kết quả</span>
+      <div className="pager-controls"><button aria-label="Trang trước" disabled={data.page <= 1} onClick={() => onPage(data.page - 1)}>
         ← Trước
       </button>
-      <span>
-        Trang {data.page}/{pages} · {data.total} kết quả
-      </span>
-      <button
+      {numbers.map((number, index) => <span className="pager-number-wrap" key={number}>{index > 0 && number - numbers[index - 1] > 1 && <span className="pager-gap">…</span>}<button className="pager-number" aria-label={`Trang ${number}`} aria-current={number === data.page ? "page" : undefined} onClick={() => onPage(number)}>{number}</button></span>)}
+      <button aria-label="Trang sau"
         disabled={data.page >= pages}
         onClick={() => onPage(data.page + 1)}
       >
         Sau →
       </button>
-    </div>
+      </div>
+    </nav>
   );
 }
 export function JobCard({ job }: { job: Job }) {
@@ -113,6 +116,10 @@ export function JobCard({ job }: { job: Job }) {
         <span>{job.salary}</span>
         <span>{job.location}</span>
       </div>
+      {job.skills.length > 0 && <div className="job-skills" aria-label="Kỹ năng yêu cầu">
+        {job.skills.slice(0, 3).map((skill, index) => <span key={`${skill}-${index}`}>{skill}</span>)}
+        {job.skills.length > 3 && <span>+{job.skills.length - 3}</span>}
+      </div>}
       <div className="job-bottom">
         <span>{job.category}</span>
         <span>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>

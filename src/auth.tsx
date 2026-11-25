@@ -15,6 +15,7 @@ type Auth = {
   loading: boolean;
   error: string;
   aiService: string;
+  aiEnabled: boolean | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -26,6 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [aiService, setAIService] = useState("dịch vụ AI");
+  const [aiEnabled, setAIEnabled] = useState<boolean | null>(null);
   const refresh = useCallback(async () => {
     setUser(await api<User>("/me"));
   }, []);
@@ -37,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const config = await publicConfig();
         if (!alive) return;
         setAIService(config.aiService || "dịch vụ AI");
+        setAIEnabled(config.aiEnabled === true);
         if (!client) {
           setSession(null);
           return;
@@ -95,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.hash = "#/";
   }
   return (
-    <Context.Provider value={{ user, loading, error, aiService, refresh, logout }}>
+    <Context.Provider value={{ user, loading, error, aiService, aiEnabled, refresh, logout }}>
       {children}
     </Context.Provider>
   );

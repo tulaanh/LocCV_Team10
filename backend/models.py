@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -22,6 +22,9 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20))
     name: Mapped[str] = mapped_column(String(120), default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    __table_args__ = (Index("uq_users_normalized_email", func.lower(func.trim(email)), unique=True),)
 
 
 class Company(Base):
@@ -31,6 +34,7 @@ class Company(Base):
     name: Mapped[str] = mapped_column(String(200), default="")
     info: Mapped[str] = mapped_column(Text, default="")
     location: Mapped[str] = mapped_column(String(120), default="")
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Job(Base):
@@ -48,6 +52,8 @@ class Job(Base):
     experience: Mapped[str] = mapped_column(String(500), default="")
     working_hours: Mapped[str] = mapped_column(String(200), default="Toàn thời gian")
     weights: Mapped[dict] = mapped_column(JSON, default=lambda: {"skills": 50, "experience": 30, "projects": 20})
+    rubric: Mapped[list] = mapped_column(JSON, default=list)
+    rubric_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -112,3 +118,14 @@ class AIUsage(Base):
     __tablename__ = "ai_usage"
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     requests: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AnalysisReview(Base):
+    """Latest human assessment, separate from the immutable AI response."""
+    __tablename__ = "analysis_reviews"
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id"), primary_key=True)
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    verdict: Mapped[str] = mapped_column(String(20))
+    human_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    note: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

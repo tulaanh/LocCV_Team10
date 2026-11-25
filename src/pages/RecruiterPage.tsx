@@ -1,5 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorNotice, Loading, Modal, Pager } from "../components/Common";
+import { AIVerification, RecruitmentInsights } from "../components/AIQuality";
+import { RubricEditor } from "../components/RubricEditor";
+import { RequirementResults } from "../components/RequirementResults";
+import { ChoiceSelect } from "../components/Choices";
+import { CompanyEditor } from "../components/CompanyEditor";
+import { FilePicker } from "../components/FilePicker";
 import {useAuth} from "../auth";
 import { api, downloadCSV, downloadCV, json } from "../lib/api";
 import {
@@ -48,11 +54,8 @@ export function RecruiterPage() {
   useEffect(() => {
     let alive = true;
     setError("");
-    Promise.all([
-      api<Company | null>("/me/company"),
-      api<Page<Job>>(`/me/jobs?page=${page}`),
-    ])
-      .then(([nextCompany, nextJobs]) => {
+    api<{ company: Company | null; jobs: Page<Job> }>(`/me/recruiter-overview?page=${page}`)
+      .then(({ company: nextCompany, jobs: nextJobs }) => {
         if (alive) {
           setCompany(nextCompany);
           setJobs(nextJobs);
@@ -88,11 +91,12 @@ export function RecruiterPage() {
           <p className="muted">Từ yêu cầu công việc đến ứng viên phù hợp.</p>
         </div>
         <div className="button-row">
-          <button className="secondary" onClick={() => setShowCompany(true)}>
+          <button className="secondary" disabled={!jobs} onClick={() => setShowCompany(true)}>
             Thông tin doanh nghiệp
           </button>
           <button
             className="primary"
+            disabled={!jobs}
             onClick={() => (company ? setEditing("new") : setShowCompany(true))}
           >
             + Đăng tin
@@ -100,6 +104,7 @@ export function RecruiterPage() {
         </div>
       </div>
       <ErrorNotice message={error} />
+      <AIServiceStatus />
       {!jobs && !error && <Loading />}
       {jobs && !company && (
         <div className="panel">
@@ -177,7 +182,7 @@ export function RecruiterPage() {
           title="Thông tin doanh nghiệp"
           onClose={() => setShowCompany(false)}
         >
-          <CompanyForm
+          <CompanyEditor
             initial={company}
             onDone={() => {
               setShowCompany(false);
@@ -206,66 +211,6 @@ export function RecruiterPage() {
   );
 }
 
-function CompanyForm({
-  initial,
-  onDone,
-}: {
-  initial: Company | null;
-  onDone: () => void;
-}) {
-  const [name, setName] = useState(initial?.name || ""),
-    [info, setInfo] = useState(initial?.info || ""),
-    [location, setLocation] = useState(initial?.location || "");
-  const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api("/me/company", json("PUT", { name, info, location }));
-      onDone();
-    } catch (reason) {
-      setError((reason as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <form className="stack-form" onSubmit={submit}>
-      <label>
-        Tên doanh nghiệp
-        <input
-          required
-          maxLength={200}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label>
-        Giới thiệu
-        <textarea
-          maxLength={3000}
-          value={info}
-          onChange={(event) => setInfo(event.target.value)}
-        />
-      </label>
-      <label>
-        Địa điểm doanh nghiệp
-        <input
-          maxLength={120}
-          value={location}
-          onChange={(event) => setLocation(event.target.value)}
-        />
-      </label>
-      <ErrorNotice message={error} />
-      <button className="primary" disabled={busy}>
-        {busy ? "Đang lưu…" : "Lưu doanh nghiệp"}
-      </button>
-    </form>
-  );
-}
-
 function JobForm({
   initial,
   onDone,
@@ -285,7 +230,7 @@ function JobForm({
     0,
   );
   function field(key: keyof JobInput, value: unknown) {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    setDraft((previous) => ({ ...previous, [key]: value, rubricConfirmed: false }));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -311,6 +256,8 @@ function JobForm({
       workingHours: draft.workingHours,
       weights: draft.weights,
       isOpen: draft.isOpen,
+      rubric: draft.rubric || [],
+      rubricConfirmed: !!draft.rubricConfirmed,
     };
     setBusy(true);
     try {
@@ -344,17 +291,7 @@ function JobForm({
         />
       </label>
       <div className="form-grid">
-        <label>
-          Ngành nghề
-          <select
-            value={draft.category}
-            onChange={(event) => field("category", event.target.value)}
-          >
-            {categories.slice(1).map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
+        <ChoiceSelect label="Ngành nghề" value={draft.category} onChange={value => field("category", value)} options={categories.slice(1).map(value => ({ value, label: value }))} />
         <label>
           Địa điểm
           <input
@@ -387,7 +324,7 @@ function JobForm({
         <textarea
           required
           value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => { setDescription(event.target.value); field("rubricConfirmed", false); }}
         />
       </label>
       <label>
@@ -395,14 +332,14 @@ function JobForm({
         <textarea
           required
           value={requirements}
-          onChange={(event) => setRequirements(event.target.value)}
+          onChange={(event) => { setRequirements(event.target.value); field("rubricConfirmed", false); }}
         />
       </label>
       <label>
         Kỹ năng (ngăn cách bằng dấu phẩy)
         <input
           value={skills}
-          onChange={(event) => setSkills(event.target.value)}
+          onChange={(event) => { setSkills(event.target.value); field("rubricConfirmed", false); }}
         />
       </label>
       <label>
@@ -420,8 +357,9 @@ function JobForm({
           onChange={(event) => setBenefits(event.target.value)}
         />
       </label>
+      <RubricEditor value={draft.rubric || []} confirmed={!!draft.rubricConfirmed} requirements={lines(requirements)} onChange={(rubric, rubricConfirmed) => setDraft(previous => ({ ...previous, rubric, rubricConfirmed }))} />
       <fieldset>
-        <legend>Trọng số đánh giá · Tổng {weightTotal}%</legend>
+        <legend>Trọng số ba nhóm (dùng khi chưa có rubric) · Tổng {weightTotal}%</legend>
         <div className="form-grid">
           {(
             [
@@ -466,7 +404,7 @@ function JobForm({
 }
 
 function RecruiterWorkspace({ job }: { job: Job }) {
-  const {aiService} = useAuth();
+  const {aiService, aiEnabled} = useAuth();
   const [applications, setApplications] = useState<Page<Application> | null>(
       null,
     ),
@@ -485,34 +423,40 @@ function RecruiterWorkspace({ job }: { job: Job }) {
     [candidateName, setCandidateName] = useState(""),
     [textAuthorized, setTextAuthorized] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
+  const pendingStatuses = useRef(new Map<string, ApplicationStatus>());
+  const statusGeneration = useRef(0);
+  const [savingStatuses, setSavingStatuses] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      Promise.all([
-        api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}`),
-        api<AnalysisPage>(`/jobs/${job.id}/analyses?page=${rankPage}`),
-      ])
-        .then(async ([nextApplications, nextAnalyses]) => {
-          if (!alive) return;
-          setApplications(nextApplications);
-          setAnalyses(nextAnalyses);
-          setLoadError("");
-          const nextNames = Object.fromEntries(
-            nextApplications.items.map((item) => [item.id, item.candidateName]),
-          );
-          // Ranking and application pages are independent; names come with analysis rows.
-          setNames((previous) => ({ ...previous, ...nextNames }));
-        })
-        .catch((reason) => {
-          if (alive) setLoadError(reason.message);
-        });
-    void load();
-    const timer = setInterval(() => void load(), 4000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let inFlight = false;
+    let delay = 15000;
+    const load = async () => {
+      if (inFlight || controller.signal.aborted) return;
+      if (busy || document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
+      inFlight = true;
+      const generation = statusGeneration.current;
+      try {
+        const [nextApplications, nextAnalyses] = await Promise.all([
+          api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}`, { signal: controller.signal }),
+          api<AnalysisPage>(`/jobs/${job.id}/analyses?page=${rankPage}`, { signal: controller.signal }),
+        ]);
+        if (controller.signal.aborted) return;
+        if (generation === statusGeneration.current) setApplications({ ...nextApplications, items: nextApplications.items.map(item => pendingStatuses.current.has(item.id) ? { ...item, status: pendingStatuses.current.get(item.id)! } : item) });
+        setAnalyses(nextAnalyses); setLoadError("");
+        setNames(previous => ({ ...previous, ...Object.fromEntries(nextApplications.items.map(item => [item.id, item.candidateName])) }));
+        delay = aiEnabled !== false && nextAnalyses.counts.pending + nextAnalyses.counts.running > 0 ? 2000 : 15000;
+      } catch (reason) {
+        if (!controller.signal.aborted) setLoadError((reason as Error).message);
+      } finally {
+        inFlight = false;
+        if (!controller.signal.aborted) timer = setTimeout(load, delay);
+      }
     };
-  }, [job.id, page, rankPage, version]);
+    const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
+    void load(); document.addEventListener("visibilitychange", visible);
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
+  }, [job.id, page, rankPage, version, busy, aiEnabled]);
   async function importFiles(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -583,13 +527,13 @@ function RecruiterWorkspace({ job }: { job: Job }) {
     setBusy(true);
     setError("");
     try {
-      const response = await api<{ skipped: number }>(
+      const response = await api<{ skipped: number; items: Analysis[] }>(
         `/jobs/${job.id}/analyses`,
         json("POST", { applicationIds }),
       );
-      setMessage(
-        `Đã tiếp nhận yêu cầu. ${response.skipped} hồ sơ không đồng ý AI được giữ để xem thủ công.`,
-      );
+      const completed = response.items.filter(item => item.status === "completed").length;
+      const processing = response.items.filter(item => item.status === "pending" || item.status === "running").length;
+      setMessage(`${processing} hồ sơ chờ/đang xử lý; ${completed} hồ sơ dùng kết quả đã có. ${response.skipped} hồ sơ không đồng ý AI được giữ để xem thủ công.`);
       setVersion((value) => value + 1);
     } catch (reason) {
       setError((reason as Error).message);
@@ -598,42 +542,43 @@ function RecruiterWorkspace({ job }: { job: Job }) {
     }
   }
   async function status(id: string, value: ApplicationStatus) {
+    const previous = applications?.items.find(item => item.id === id)?.status;
+    if (!previous || previous === value || pendingStatuses.current.has(id)) return;
+    pendingStatuses.current.set(id, value); statusGeneration.current++;
+    setSavingStatuses(old => ({ ...old, [id]: true })); setError(""); setMessage("");
+    setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: value } : item) } : old);
     try {
-      await api(`/applications/${id}/status`, json("PATCH", { status: value }));
-      setVersion((previous) => previous + 1);
+      const saved = await api<Application>(`/applications/${id}/status`, { ...json("PATCH", { status: value }), signal: AbortSignal.timeout(20000) });
+      setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: saved.status } : item) } : old);
+      setMessage("Đã lưu trạng thái hồ sơ.");
     } catch (reason) {
-      setError((reason as Error).message);
+      setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: previous } : item) } : old);
+      setError(`Chưa xác nhận được thay đổi trạng thái: ${(reason as Error).message}`);
+    } finally {
+      pendingStatuses.current.delete(id); statusGeneration.current++;
+      setSavingStatuses(old => ({ ...old, [id]: false }));
+      setVersion(old => old + 1);
     }
   }
   return (
     <div className="workspace-stack">
       <ErrorNotice message={loadError} />
+      <RecruitmentInsights jobId={job.id} version={version} />
       <section className="panel">
         <span className="section-kicker">
           {job.isOpen ? "ĐANG TUYỂN" : "ĐÃ ĐÓNG"} · YÊU CẦU V{job.revision}
         </span>
         <h2>{job.title}</h2>
         <p className="muted">
-          Kỹ năng {job.weights.skills}% · Kinh nghiệm {job.weights.experience}%
-          · Dự án {job.weights.projects}%
+          {job.rubric?.length ? `Rubric đã xác nhận · ${job.rubric.length} yêu cầu · trọng số tổng 100%` : `Kỹ năng ${job.weights.skills}% · Kinh nghiệm ${job.weights.experience}% · Dự án ${job.weights.projects}%`}
         </p>
         <p className="muted">
           Điểm AI hỗ trợ xem xét và luôn kèm bằng chứng. Nhà tuyển dụng quyết
           định trạng thái hồ sơ.
         </p>
+        {!job.isOpen && <p className="notice">Tin đã đóng nên không nhận thêm CV. Bạn vẫn có thể phân tích, xem xét và cập nhật trạng thái các hồ sơ hiện có.</p>}
         <form className="stack-form" onSubmit={importFiles}>
-          <label>
-            Nhập CV từ máy tính (tối đa 10 file)
-            <input
-              type="file"
-              multiple
-              accept=".pdf,.docx"
-              disabled={busy}
-              onChange={(event) =>
-                setFiles(Array.from(event.target.files || []))
-              }
-            />
-          </label>
+          <FilePicker label="Nhập CV từ máy tính (tối đa 10 file)" multiple disabled={busy || !job.isOpen} onFiles={setFiles} files={files} />
           {files.length > 0 && (
             <ul className="file-list">
               {files.map((file, index) => (
@@ -649,6 +594,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
               type="checkbox"
               checked={authorized}
               required
+              disabled={busy || !job.isOpen}
               onChange={(event) => setAuthorized(event.target.checked)}
             />
             <span>
@@ -656,7 +602,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
               {aiService} để đánh giá.
             </span>
           </label>
-          <button className="secondary" disabled={busy || !files.length}>
+          <button className="secondary" disabled={busy || !job.isOpen || !files.length}>
             {busy ? "Đang xử lý…" : "Tải lên và phân tích"}
           </button>
         </form>
@@ -664,18 +610,18 @@ function RecruiterWorkspace({ job }: { job: Job }) {
           <h3>Nhập trực tiếp nội dung CV</h3>
           <label>
             Tên ứng viên
-            <input type="text" required maxLength={200} value={candidateName} disabled={busy} onChange={(event) => setCandidateName(event.target.value)} />
+            <input type="text" required maxLength={200} value={candidateName} disabled={busy || !job.isOpen} onChange={(event) => setCandidateName(event.target.value)} />
           </label>
           <label>
             Nội dung CV
-            <textarea required rows={8} value={textCV} disabled={busy} onChange={(event) => setTextCV(Array.from(event.target.value).slice(0, 30000).join(""))} placeholder="Dán hoặc nhập nội dung CV tại đây" />
+            <textarea required rows={8} value={textCV} disabled={busy || !job.isOpen} onChange={(event) => setTextCV(Array.from(event.target.value).slice(0, 30000).join(""))} placeholder="Dán hoặc nhập nội dung CV tại đây" />
             <small>{Array.from(textCV).length}/30.000 ký tự · Tối thiểu 30 ký tự</small>
           </label>
           <label className="check-row">
-            <input type="checkbox" required checked={textAuthorized} disabled={busy} onChange={(event) => setTextAuthorized(event.target.checked)} />
+            <input type="checkbox" required checked={textAuthorized} disabled={busy || !job.isOpen} onChange={(event) => setTextAuthorized(event.target.checked)} />
             <span>Tôi có quyền sử dụng CV này và được phép gửi nội dung đến {aiService} để đánh giá.</span>
           </label>
-          <button className="secondary" disabled={busy}>{busy ? "Đang xử lý…" : "Gửi nội dung CV để phân tích"}</button>
+          <button className="secondary" disabled={busy || !job.isOpen}>{busy ? "Đang xử lý…" : "Gửi nội dung CV để phân tích"}</button>
         </form>
       </section>
       <ErrorNotice message={error} />
@@ -690,7 +636,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
           <div className="button-row">
             <button
               className="secondary"
-              disabled={busy}
+              disabled={busy || !applications?.total}
               onClick={() => void analyze()}
             >
               Phân tích / thử lại
@@ -707,6 +653,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
             </button>
           </div>
         </div>
+        <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản chấm được dùng lại để tiết kiệm lượt; lỗi AI không được thay bằng điểm 0.</p>
         {analyses && (
           <>
             <div className="stats-grid">
@@ -772,6 +719,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       </section>
       <section className="panel">
         <h2>Hồ sơ nhận được</h2>
+        <p className="muted">Tiến độ do nhà tuyển dụng cập nhật: mới nhận → đang xem xét → danh sách ngắn hoặc từ chối. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
         {applications && (
           <>
             {applications.items.map((item) => (
@@ -786,26 +734,9 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                       · {dateLabel(item.createdAt)}
                     </p>
                   </div>
-                  <label>
-                    <span className="sr-only">
-                      Trạng thái {item.candidateName}
-                    </span>
-                    <select
-                      value={item.status}
-                      onChange={(event) =>
-                        void status(
-                          item.id,
-                          event.target.value as ApplicationStatus,
-                        )
-                      }
-                    >
-                      {Object.entries(statuses).map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="application-status-control"><ChoiceSelect compact menuTitle="Tiến độ xử lý hồ sơ" disabled={!!savingStatuses[item.id]} label={`Trạng thái ${item.candidateName}`} value={item.status} onChange={value => void status(item.id, value as ApplicationStatus)} options={Object.entries(statuses).map(([value, label]) => ({ value, label, description: {
+                    received: "Hồ sơ đã được tiếp nhận, chờ xem xét.", reviewing: "Nhà tuyển dụng đang đọc và đánh giá hồ sơ.", shortlisted: "Được chọn vào vòng xem xét tiếp theo.", rejected: "Không tiếp tục với hồ sơ trong đợt tuyển này.",
+                  }[value] }))} />{savingStatuses[item.id] && <small aria-live="polite">Đang lưu thay đổi…</small>}</div>
                 </div>
                 {item.cover && <p className="cover-text">{item.cover}</p>}
                 <div className="button-row">
@@ -837,8 +768,8 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                 </div>
                 {item.analysis?.stale && (
                   <p className="notice">
-                    Kết quả cũ thuộc yêu cầu v{item.analysis.revision}; không
-                    dùng trong bảng xếp hạng hiện tại.
+                    Kết quả cũ thuộc yêu cầu v{item.analysis.revision} hoặc cấu hình AI trước đó;
+                    cần đánh giá lại để dùng trong bảng xếp hạng hiện tại.
                   </p>
                 )}
               </article>
@@ -855,10 +786,37 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       {result && (
         <Modal title="Giải thích đánh giá CV" onClose={() => setResult(null)}>
           <AnalysisDetail item={result} />
+          <AIVerification key={result.id} item={result} onSaved={() => setVersion(value => value + 1)} />
         </Modal>
       )}
     </div>
   );
+}
+
+function AIServiceStatus() {
+  const { aiService } = useAuth();
+  const [status, setStatus] = useState<{ enabled: boolean; used: number; limit: number; remaining: number } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      void api<NonNullable<typeof status>>("/me/ai-status", { signal: controller.signal })
+        .then(value => { setStatus(value); setError(""); })
+        .catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
+    };
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, []);
+  if (error) return <ErrorNotice message={`Không tải được hạn mức AI: ${error}`} />;
+  if (!status) return null;
+  return <aside className="service-status" data-paused={!status.enabled || !status.remaining} aria-label="Trạng thái phân tích AI">
+    <div><strong>{status.enabled ? (status.remaining ? "Đã bật phân tích AI" : "Đã dùng hết hạn mức AI hôm nay") : "Phân tích AI đang tạm dừng"}</strong>
+      <p>{status.enabled ? `${aiService} đối chiếu kỹ năng, kinh nghiệm và dự án. Xem bằng chứng trước khi chọn ứng viên.` : "Hồ sơ vẫn được lưu để xem xét thủ công. Cần cấu hình dịch vụ và bật worker để xử lý AI."}</p>
+    </div>
+    <div className="quota"><strong>{status.remaining}/{status.limit}</strong> lượt còn lại<p>Hạn mức chung · đặt lại lúc 00:00 UTC</p></div>
+  </aside>;
 }
 
 function AnalysisDetail({ item }: { item: Analysis }) {
@@ -878,6 +836,7 @@ function AnalysisDetail({ item }: { item: Analysis }) {
       {item.result ? (
         <>
           <h3 className="score">{item.score}/100</h3>
+          <p className="review-note">Điểm thể hiện mức phù hợp theo nội dung CV và yêu cầu vị trí, không phải xác suất thành công. Thông tin thiếu cần được xác minh khi phỏng vấn; quyết định tuyển dụng thuộc về người đánh giá.</p>
           <p>{item.result.summary}</p>
           <p>
             <strong>Kỹ năng trích xuất:</strong>{" "}
@@ -889,11 +848,12 @@ function AnalysisDetail({ item }: { item: Analysis }) {
               ["experience", "Kinh nghiệm"],
               ["projects", "Dự án / thành tích"],
             ] as const
-          ).map(([key, label]) => (
+          ).filter(([key]) => !item.rubric?.length || item.rubric.some(row => row.category === key)).map(([key, label]) => (
             <section key={key}>
               <h3>
                 {label} · {item.result![key].score}/100
               </h3>
+              <progress className="criterion-bar" max={100} value={item.result![key].score} aria-label={`Điểm ${label}`} />
               <p>{item.result![key].explanation}</p>
               <strong>Bằng chứng trong CV</strong>
               <ul>
@@ -909,6 +869,7 @@ function AnalysisDetail({ item }: { item: Analysis }) {
               </ul>
             </section>
           ))}
+          <RequirementResults item={item} />
         </>
       ) : (
         <p>

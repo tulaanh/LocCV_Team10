@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 
 from ..auth import candidate, current_user, recruiter
 from ..database import get_db
 from ..models import Application, Company, Job, SavedJob
-from ..presenters import application_data, company_data, job_data, paginate, profile
+from ..presenters import application_data, company_data, job_data, paginate, profile, paginate_jobs, paginate_applications
 from ..schemas import CompanyInput, ProfileInput
 
 router = APIRouter(prefix="/api")
@@ -17,7 +17,10 @@ def me(user=Depends(current_user)):
 
 @router.patch("/me")
 def update_me(body: ProfileInput, user=Depends(current_user), db=Depends(get_db)):
-    user.name, user.phone = body.name, body.phone
+    user.name = body.name
+    if "phone" in body.model_fields_set:
+        user.phone = body.phone
+    user.details = {**(user.details or {}), **body.model_dump(exclude={"name", "phone"}, exclude_unset=True)}
     db.commit()
     return profile(user)
 
@@ -35,20 +38,21 @@ def update_company(body: CompanyInput, user=Depends(recruiter), db=Depends(get_d
         company = Company(owner_id=user.id)
         db.add(company)
     company.name, company.info, company.location = body.name, body.info, body.location
+    company.details = {**(company.details or {}), **body.model_dump(exclude={"name", "info", "location"}, exclude_unset=True)}
     db.commit()
     return company_data(company)
 
 
 @router.get("/me/applications")
-def my_applications(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
+def my_applications(request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
     statement = select(Application).where(Application.candidate_id == user.id).order_by(Application.created_at.desc())
-    return paginate(db, statement, lambda item: application_data(item, db), page, pageSize)
+    return paginate_applications(db, statement, request.app.state.settings, page, pageSize)
 
 
 @router.get("/me/saved-jobs")
 def saved_jobs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
     statement = select(Job).join(SavedJob, SavedJob.job_id == Job.id).where(SavedJob.user_id == user.id).order_by(Job.created_at.desc())
-    return paginate(db, statement, lambda item: job_data(item, db), page, pageSize)
+    return paginate_jobs(db, statement, page, pageSize)
 
 
 @router.put("/me/saved-jobs/{job_id}")

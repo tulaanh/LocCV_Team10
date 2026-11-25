@@ -5,19 +5,35 @@ export type User = {
   role: Role;
   name: string;
   phone: string;
+  headline?: string;
+  location?: string;
+  bio?: string;
 };
 export type Company = {
   id: string;
   name: string;
   info: string;
   location: string;
+  industry?: string;
+  size?: string;
+  website?: string;
+  address?: string;
+  contactEmail?: string;
+  contactPhone?: string;
 };
 export type Weights = { skills: number; experience: number; projects: number };
+export type RubricRequirement = {
+  id: string; text: string; category: keyof Weights; importance: "required" | "preferred";
+  weight: number; full: string; partial: string;
+};
+export type RequirementMatch = { requirementId: string; status: "met" | "partial" | "not_evidenced" | "contradicted";
+  evidence: string[]; explanation: string; missing: string[] };
 export type Job = {
   id: string;
   title: string;
   company: string;
   companyInfo: string;
+  companyProfile?: Company;
   category: string;
   location: string;
   salary: string;
@@ -30,13 +46,15 @@ export type Job = {
   experience: string;
   workingHours: string;
   weights: Weights;
+  rubric?: RubricRequirement[];
+  rubricConfirmed?: boolean;
   revision: number;
   isOpen: boolean;
   createdAt: string;
 };
 export type JobInput = Omit<
   Job,
-  "id" | "company" | "companyInfo" | "mark" | "color" | "revision" | "createdAt"
+  "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt"
 >;
 export type Page<T> = {
   items: T[];
@@ -52,6 +70,7 @@ export type Criterion = {
   explanation: string;
 };
 export type AIResult = {
+  requirementMatches?: RequirementMatch[];
   skills: Criterion;
   experience: Criterion;
   projects: Criterion;
@@ -59,6 +78,7 @@ export type AIResult = {
   summary: string;
 };
 export type Analysis = {
+  rubric?: RubricRequirement[];
   id: string;
   applicationId: string;
   candidateName?: string;

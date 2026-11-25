@@ -3,8 +3,18 @@ import { api } from "../lib/api";
 import { categories, locations } from "../lib/format";
 import { ErrorNotice, JobCard, Loading, Pager } from "../components/Common";
 import type { Job, Page } from "../types";
+import { JobComparison, SkillCoverage, SkillExplorer } from "../components/JobDiscovery";
+import { parseSkills } from "../lib/skills";
+import { ChoiceSelect } from "../components/Choices";
 
 export function JobsPage({ saved = false }: { saved?: boolean }) {
+  const [skillInput, setSkillInput] = useState("");
+  const [compared, setCompared] = useState<Job[]>([]);
+  const [showComparison, setShowComparison] = useState(false);
+  const skills = parseSkills(skillInput);
+  function removeComparison(id: string) {
+    setCompared(previous => previous.filter(job => job.id !== id));
+  }
   const [query, setQuery] = useState(""),
     [location, setLocation] = useState("Tất cả địa điểm");
   const [filters, setFilters] = useState({
@@ -44,8 +54,9 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
   }
   return (
     <main>
-      <section className="hero">
+      <section className={`hero ${saved ? "hero-saved" : ""}`}>
         <div className="container hero-content">
+          <div className="hero-layout">
           <div className="hero-copy">
             <span className="hero-kicker">CƠ HỘI MỚI, HÀNH TRÌNH MỚI</span>
             <h1>
@@ -60,6 +71,23 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
               )}
             </h1>
             <p>Khám phá công việc và gửi hồ sơ trực tiếp đến nhà tuyển dụng.</p>
+            {!saved && <div className="hero-actions">
+              <a href="#opportunities" className="hero-link" onClick={event => {
+                event.preventDefault();
+                document.getElementById("opportunities")?.scrollIntoView({ behavior: "smooth" });
+              }}>Khám phá cơ hội <span aria-hidden="true">↓</span></a>
+              <a href="#/recruiter">Bạn đang tìm nhân tài? ↗</a>
+            </div>}
+          </div>
+          {!saved && <aside className="journey-card" aria-label="Cách LOCCV hỗ trợ bạn">
+            <div className="journey-heading"><span className="journey-icon" aria-hidden="true">↗</span><div><span>YOUR NEXT CHAPTER</span><h2>Một bước gần hơn<br />đến công việc phù hợp.</h2></div></div>
+            <ol className="journey-steps">
+              <li><span>01</span><div><strong>Khám phá thế mạnh</strong><p>Đối chiếu kỹ năng với từng vị trí.</p></div></li>
+              <li><span>02</span><div><strong>Chọn cơ hội của bạn</strong><p>So sánh công việc trước khi ứng tuyển.</p></div></li>
+              <li><span>03</span><div><strong>Để hồ sơ lên tiếng</strong><p>Gửi CV và theo dõi hành trình ứng tuyển.</p></div></li>
+            </ol>
+            <div className="journey-note"><span aria-hidden="true">✳</span> AI hỗ trợ đối chiếu. Con người quyết định.</div>
+          </aside>}
           </div>
           {!saved && (
             <form className="searchbar" onSubmit={search}>
@@ -73,24 +101,16 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                   placeholder="Vị trí, công ty hoặc ngành nghề"
                 />
               </label>
-              <label className="location-field">
-                <span className="sr-only">Địa điểm</span>
-                <select
-                  value={location}
-                  onChange={(event) => setLocation(event.target.value)}
-                >
-                  {locations.map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="location-field"><ChoiceSelect compact label="Địa điểm" value={location} onChange={setLocation} options={locations.map(value => ({ value, label: value }))} /></div>
               <button className="primary">Tìm kiếm ↗</button>
             </form>
           )}
         </div>
       </section>
-      <section className="jobs-section">
+      {!saved && <section className="trust-strip container" aria-label="Cách LOCCV hỗ trợ tuyển dụng"><div><span>01 / KHÁM PHÁ</span><strong>Cơ hội theo thế mạnh</strong><p>So sánh yêu cầu, chọn bước đi tiếp theo.</p></div><div><span>02 / THẤU HIỂU</span><strong>Điểm số đi cùng bằng chứng</strong><p>Kỹ năng, kinh nghiệm và dự án được đối chiếu riêng.</p></div><a href="#/ai-guide"><span>03 / KIỂM CHỨNG</span><strong>Con người giữ quyền quyết định ↗</strong><p>Tìm hiểu cách đọc và xác minh kết quả AI.</p></a></section>}
+      <section className="jobs-section" id="opportunities">
         <div className="container">
+          <SkillExplorer value={skillInput} onChange={setSkillInput} />
           <div className="section-heading">
             <div>
               <span className="section-kicker">CƠ HỘI DÀNH CHO BẠN</span>
@@ -108,6 +128,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                 {categories.map((item) => (
                   <button
                     className={filters.category === item ? "active" : ""}
+                    aria-pressed={filters.category === item}
                     key={item}
                     onClick={() => {
                       setFilters({ ...filters, category: item });
@@ -136,20 +157,33 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
             </div>
           )}
           <ErrorNotice message={error} />
+          {error && !loading && <button className="secondary" onClick={() => setFilters(previous => ({ ...previous }))}>Thử tải lại việc làm</button>}
           {loading ? (
             <Loading />
-          ) : (
+          ) : !error && (
             data && (
               <>
-                <div className="results-line">{data.total} việc làm</div>
+                <div className="results-line" role="status"><span><strong>{data.total}</strong> việc làm{filters.q && ` cho “${filters.q}”`}</span><span>Khám phá · So sánh · Ứng tuyển</span></div>
                 {data.items.length ? (
                   <div className="job-grid">
                     {data.items.map((job) => (
-                      <JobCard key={job.id} job={job} />
+                      <div className="discovery-card" key={job.id}>
+                        <JobCard job={job} />
+                        {!!skills.length && <SkillCoverage job={job} skills={skills} />}
+                        <label className="compare-choice">
+                          <input type="checkbox" checked={compared.some(item => item.id === job.id)}
+                            disabled={compared.length >= 3 && !compared.some(item => item.id === job.id)}
+                            onChange={event => {
+                              if (event.target.checked) setCompared(previous => previous.length < 3 && !previous.some(item => item.id === job.id) ? [...previous, job] : previous);
+                              else removeComparison(job.id);
+                            }} />
+                          So sánh {job.title}
+                        </label>
+                      </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="empty">Chưa có việc làm phù hợp.</div>
+                  <div className="empty"><h3>{saved ? "Danh sách của bạn đang trống" : "Chưa có việc làm phù hợp"}</h3><p>{saved ? "Lưu những vị trí bạn quan tâm để xem lại ở đây." : "Thử từ khóa ngắn hơn hoặc chọn ngành nghề, địa điểm khác."}</p>{saved && <a className="secondary" href="#/">Khám phá việc làm ↗</a>}</div>
                 )}
                 <Pager data={data} onPage={setPage} />
               </>
@@ -157,6 +191,19 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
           )}
         </div>
       </section>
+      {!!compared.length && <aside className="compare-tray" aria-label="Danh sách so sánh">
+        <div><strong aria-live="polite">{compared.length}/3 cơ hội được chọn</strong>
+          <span>Chọn ít nhất 2 để so sánh lương, kỹ năng và kinh nghiệm.</span>
+          <div className="compare-selected">{compared.map(job => <button key={job.id} onClick={() => removeComparison(job.id)} aria-label={`Bỏ chọn ${job.title}`}>{job.title} ×</button>)}</div>
+        </div>
+        <button className="primary" disabled={compared.length < 2} onClick={() => setShowComparison(true)}>So sánh ngay</button>
+        <button className="text-button" onClick={() => { setCompared([]); setShowComparison(false); }}>Xóa lựa chọn</button>
+      </aside>}
+      {showComparison && compared.length > 0 && <JobComparison jobs={compared} skills={skills}
+        onClose={() => setShowComparison(false)} onRemove={id => {
+          if (compared.length <= 1) setShowComparison(false);
+          removeComparison(id);
+        }} />}
       {!saved && (
         <section className="tools-section">
           <div className="container">

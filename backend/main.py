@@ -1,24 +1,28 @@
 """LOCCV application factory. No demo auth or AI fallback in production."""
 import asyncio
+import httpx
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 
-from .ai import AnalysisWorker, make_analyzer
+from .ai import AnalysisWorker, make_analyzer, reserve_ai_request
 from .config import ROOT, Settings
 from .database import make_database
 from .files import SupabaseStorage
 from .middleware import BodyLimitMiddleware
-from .routes import applications, cvs, jobs, profiles
+from .routes import applications, cvs, jobs, profiles, quality
 
 
 def create_app(settings=None):
     settings = settings or Settings()
     settings.validate()
     engine, sessions = make_database(settings.database_url)
+    service_http = httpx.Client(timeout=20, follow_redirects=False,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -26,18 +30,23 @@ def create_app(settings=None):
         if settings.worker_enabled:
             app.state.worker = AnalysisWorker(sessions, app.state.analyzer, settings)
             worker_task = asyncio.create_task(app.state.worker.run())
-        yield
-        if worker_task:
-            worker_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker_task
-        engine.dispose()
+        try:
+            yield
+        finally:
+            if worker_task:
+                worker_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker_task
+            service_http.close()
+            engine.dispose()
 
     app = FastAPI(title="LOCCV API", version="2.0.0", lifespan=lifespan)
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
     app.state.settings, app.state.engine, app.state.sessions = settings, engine, sessions
-    app.state.storage = SupabaseStorage(settings)
-    app.state.analyzer = make_analyzer(settings)
+    app.state.service_http = service_http
+    app.state.storage = SupabaseStorage(settings, client=service_http)
+    app.state.analyzer = make_analyzer(settings, lambda: reserve_ai_request(sessions, settings))
 
     @app.middleware("http")
     async def request_limits(request: Request, call_next):
@@ -60,6 +69,7 @@ def create_app(settings=None):
         settings = request.app.state.settings
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
                 "configured": bool(settings.supabase_url and settings.supabase_anon_key),
+                "aiEnabled": settings.ai_configured and settings.worker_enabled,
                 "aiService": "NineRouter" if settings.ai_provider == "nine_router" else "Gemini"}
 
     @app.get("/api/health")
@@ -73,7 +83,7 @@ def create_app(settings=None):
         return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key),
                 "aiConfigured": settings.ai_configured, "aiProvider": settings.ai_provider, "aiModel": settings.ai_model}
 
-    for router in [profiles.router, jobs.router, cvs.router, applications.router]:
+    for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router]:
         app.include_router(router)
 
     dist = ROOT / "dist"

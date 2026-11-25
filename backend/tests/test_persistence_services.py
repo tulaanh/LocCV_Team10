@@ -136,6 +136,35 @@ def test_migrations_upgrade_check_and_postgres_sql(tmp_path, monkeypatch):
     command.upgrade(config, "head", sql=True)
     assert "ENABLE ROW LEVEL SECURITY" in output.getvalue()
     assert "lease_expires_at" in output.getvalue()
+    assert "CREATE UNIQUE INDEX uq_users_normalized_email" in output.getvalue()
+
+
+def test_email_migration_preserves_duplicate_accounts_for_manual_resolution(tmp_path, monkeypatch):
+    import backend.config
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import IntegrityError
+
+    class TestSettings:
+        database_url = f"sqlite:///{(tmp_path / 'duplicate-email.db').as_posix()}"
+    monkeypatch.setattr(backend.config, "Settings", TestSettings)
+    config = Config("alembic.ini")
+    command.upgrade(config, "20261109_analysis_debug_output")
+    engine = create_engine(TestSettings.database_url)
+    insert = text("INSERT INTO users (id, email, role, name, phone) VALUES (:id, :email, 'candidate', '', '')")
+    try:
+        with engine.begin() as connection:
+            connection.execute(insert, [{"id": "a", "email": "Person@example.invalid"},
+                                        {"id": "b", "email": " person@EXAMPLE.invalid "}])
+        with pytest.raises(RuntimeError, match="Có email trùng"):
+            command.upgrade(config, "head")
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT count(*) FROM users")).scalar() == 2
+            connection.execute(text("UPDATE users SET email = 'different@example.invalid' WHERE id = 'b'"))
+        command.upgrade(config, "head")
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(insert, {"id": "c", "email": " person@example.invalid "})
+    finally:
+        engine.dispose()
 
 
 def test_streamed_upload_limit(client):

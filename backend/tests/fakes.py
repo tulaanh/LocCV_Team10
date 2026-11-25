@@ -5,7 +5,7 @@ from docx import Document
 from fastapi import HTTPException, Request
 
 from backend.auth import Identity
-from backend.schemas import AIResult
+from backend.schemas import AIResult, RequirementMatch
 
 IDENTITIES = {
     "candidate": Identity("candidate-1", "candidate@example.invalid", "candidate", "Ứng viên thử"),
@@ -44,7 +44,8 @@ class FakeAnalyzer:
         self.calls += 1
         evidence = text.splitlines()[0]
         criterion = {"score": 85, "evidence": [evidence], "missing": ["Cần phỏng vấn xác minh"], "explanation": "Kết quả giả lập dành riêng cho kiểm thử."}
-        return AIResult(skills=criterion, experience=criterion, projects=criterion, extractedSkills=["React"], summary="Kết quả giả lập kiểm thử, không phải đánh giá Gemini.")
+        return AIResult(skills=criterion, experience=criterion, projects=criterion, extractedSkills=["React"], summary="Kết quả giả lập kiểm thử, không phải đánh giá Gemini.",
+            requirementMatches=[RequirementMatch(requirementId=row["id"], status="met", evidence=[evidence], explanation="Test-only fixture, not a real semantic judgement.", missing=[]) for row in snapshot.get("rubric", [])])
 
 
 def docx_bytes(text="Synthetic candidate: React TypeScript developer with three years of experience and a tested frontend project."):
@@ -52,4 +53,25 @@ def docx_bytes(text="Synthetic candidate: React TypeScript developer with three 
     document.add_paragraph(text)
     output = io.BytesIO()
     document.save(output)
+    return output.getvalue()
+
+
+def scanned_pdf_bytes():
+    from PIL import Image, ImageDraw, ImageFont
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.utils import ImageReader
+    image = Image.new("RGB", (1240, 1754), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=30)
+    for index, value in enumerate([
+        "SYNTHETIC CANDIDATE", "Frontend developer with 3 years of experience.",
+        "Skills: React, TypeScript, CSS, SQL and testing.",
+        "Built accessible dashboards and component tests.",
+    ]):
+        draw.text((75, 130 + index * 90), value, font=font, fill="black")
+    output = io.BytesIO()
+    pdf = canvas.Canvas(output, pagesize=(620, 877))
+    pdf.drawImage(ImageReader(image), 0, 0, width=620, height=877)
+    pdf.save()
+    image.close()
     return output.getvalue()

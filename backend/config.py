@@ -1,5 +1,6 @@
 """Runtime configuration. Secrets never leave the backend."""
 import hashlib
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,5 +67,6 @@ class Settings:
                 raise RuntimeError("Production requires PostgreSQL; local SQLite is development-only.")
             if not all((self.supabase_url, self.supabase_anon_key, self.supabase_service_role_key, self.ai_configured)):
                 raise RuntimeError("Missing Supabase/AI production configuration.")
-        if self.ai_daily_limit < 1 or self.ai_interval < 0 or self.ai_timeout <= 0:
+        if (not math.isfinite(self.ai_interval) or not math.isfinite(self.ai_timeout)
+                or self.ai_daily_limit < 1 or self.ai_interval < 0 or self.ai_timeout <= 0):
             raise RuntimeError("Invalid AI limits.")

@@ -3,6 +3,8 @@ import { useAuth } from "./auth";
 import { api, json } from "./lib/api";
 import { validateCV } from "./lib/format";
 import { ErrorNotice, JobCard, Loading, Modal } from "./components/Common";
+import { FilePicker } from "./components/FilePicker";
+import { ChoiceCards, ChoiceSelect } from "./components/Choices";
 import type { Application, CV, Job, Page } from "./types";
 
 export function JobDetail({ id }: { id: string }) {
@@ -20,11 +22,9 @@ export function JobDetail({ id }: { id: string }) {
     api<Job>(`/jobs/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(async (data) => {
         setJob(data);
-        const result = await api<Page<Job>>(
-          `/jobs?category=${encodeURIComponent(data.category)}&pageSize=4`,
-          { signal: controller.signal },
-        );
-        setRelated(result.items.filter((item) => item.id !== id).slice(0, 3));
+        void api<Page<Job>>(`/jobs?category=${encodeURIComponent(data.category)}&pageSize=4`, { signal: controller.signal })
+          .then(result => { if (!controller.signal.aborted) setRelated(result.items.filter(item => item.id !== id).slice(0, 3)); })
+          .catch(() => { if (!controller.signal.aborted) setRelated([]); });
       })
       .catch((reason) => {
         if (reason.name !== "AbortError") setError(reason.message);
@@ -121,6 +121,9 @@ export function JobDetail({ id }: { id: string }) {
                 <h2>Chi tiết việc làm</h2>
                 <DetailList title="Mô tả công việc" items={job.description} />
                 <DetailList title="Yêu cầu ứng viên" items={job.requirements} />
+                {!!job.rubric?.length && <details className="jd-rubric-disclosure"><summary><span>Cách hồ sơ được đánh giá</span><small>{job.rubric.length} tiêu chí · Xem chi tiết</small></summary><p className="muted">Các yêu cầu và trọng số đã được nhà tuyển dụng xác nhận. Chưa có bằng chứng trong CV không đồng nghĩa bạn không có năng lực.</p>
+                  {job.rubric.map(row => <details className="requirement-result" key={row.id}><summary>{row.text} · {row.weight}% · {row.importance === "required" ? "Bắt buộc" : "Ưu tiên"}</summary><p><strong>Đáp ứng đầy đủ:</strong> {row.full}</p><p><strong>Đáp ứng một phần:</strong> {row.partial}</p></details>)}
+                </details>}
                 <DetailList title="Kỹ năng" items={job.skills} />
                 <DetailList title="Quyền lợi" items={job.benefits} />
               </section>
@@ -131,8 +134,16 @@ export function JobDetail({ id }: { id: string }) {
                   <div className="company-mark">{job.mark}</div>
                   <h2>{job.company}</h2>
                 </div>
-                <p>{job.companyInfo}</p>
-                <p>{job.location}</p>
+                <p className="company-description">{job.companyInfo || "Doanh nghiệp chưa bổ sung giới thiệu."}</p>
+                <dl className="company-facts">
+                  {job.companyProfile?.industry && <div><dt>Lĩnh vực</dt><dd>{job.companyProfile.industry}</dd></div>}
+                  {job.companyProfile?.size && <div><dt>Quy mô</dt><dd>{job.companyProfile.size} nhân sự</dd></div>}
+                  {(job.companyProfile?.location || job.location) && <div><dt>Địa điểm</dt><dd>{job.companyProfile?.location || job.location}</dd></div>}
+                  {job.companyProfile?.address && <div><dt>Văn phòng</dt><dd>{job.companyProfile.address}</dd></div>}
+                  {job.companyProfile?.website && <div><dt>Website</dt><dd><a href={job.companyProfile.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}
+                  {job.companyProfile?.contactEmail && <div><dt>Email tuyển dụng</dt><dd>{job.companyProfile.contactEmail}</dd></div>}
+                  {job.companyProfile?.contactPhone && <div><dt>Điện thoại</dt><dd>{job.companyProfile.contactPhone}</dd></div>}
+                </dl>
               </section>
               <section className="detail-card">
                 <h2>Việc làm liên quan</h2>
@@ -172,11 +183,20 @@ function DetailList({ title, items }: { title: string; items: string[] }) {
 }
 
 function ApplyForm({ job }: { job: Job }) {
-  const {aiService} = useAuth();
+  const {aiService, aiEnabled} = useAuth();
   const [file, setFile] = useState<File | null>(null),
     [cv, setCV] = useState<CV | null>(null);
-  const [cvMethod, setCVMethod] = useState<"file" | "text">("file"),
+  const [cvMethod, setCVMethod] = useState<"file" | "text" | "saved">("file"),
     [cvText, setCVText] = useState("");
+  const [savedCVs, setSavedCVs] = useState<CV[]>([]), [savedId, setSavedId] = useState("");
+  const [stage, setStage] = useState<"upload" | "submit" | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<Page<CV>>("/cvs?pageSize=20", { signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) { setSavedCVs(value.items); setSavedId(value.items[0]?.id || ""); } })
+      .catch(() => {}); // Upload/text submission remains available if the optional library cannot load.
+    return () => controller.abort();
+  }, []);
   const [cover, setCover] = useState(""),
     [agreed, setAgreed] = useState(false),
     [ai, setAI] = useState(false);
@@ -197,7 +217,10 @@ function ApplyForm({ job }: { job: Job }) {
           setError(invalid);
           return;
         }
-      } else if (Array.from(cvText.replace(/\0/g, "").trim()).length < 30) {
+      } else if (cvMethod === "saved" && !savedCVs.some(item => item.id === savedId)) {
+        setError("Chọn CV đã lưu để ứng tuyển.");
+        return;
+      } else if (cvMethod === "text" && Array.from(cvText.replace(/\0/g, "").trim()).length < 30) {
         setError("Nội dung CV phải có từ 30 đến 30.000 ký tự.");
         return;
       }
@@ -208,8 +231,9 @@ function ApplyForm({ job }: { job: Job }) {
     }
     setBusy(true);
     try {
-      let uploaded = cv;
+      let uploaded = cv || (cvMethod === "saved" ? savedCVs.find(item => item.id === savedId) || null : null);
       if (!uploaded) {
+        setStage("upload");
         if (cvMethod === "text") {
           uploaded = await api<CV>("/cvs/text", json("POST", { text: cvText }));
         } else {
@@ -217,8 +241,9 @@ function ApplyForm({ job }: { job: Job }) {
           form.append("file", file!);
           uploaded = await api<CV>("/cvs", { method: "POST", body: form });
         }
-        setCV(uploaded);
       }
+      setCV(uploaded);
+      setStage("submit");
       await api<Application>(
         `/jobs/${job.id}/applications`,
         json("POST", { cvId: uploaded.id, cover, agreed, aiConsent: ai }),
@@ -228,6 +253,7 @@ function ApplyForm({ job }: { job: Job }) {
       setError((reason as Error).message);
     } finally {
       setBusy(false);
+      setStage(null);
     }
   }
   if (success)
@@ -247,26 +273,18 @@ function ApplyForm({ job }: { job: Job }) {
     );
   return (
     <form className="stack-form" onSubmit={submit}>
-      <fieldset disabled={busy || !!cv}>
-        <legend>Phương thức nhập CV</legend>
-        <label className="check-row">
-          <input type="radio" name="cvMethod" checked={cvMethod === "file"} onChange={() => { setCVMethod("file"); setError(""); }} />
-          Tải file CV
-        </label>
-        <label className="check-row">
-          <input type="radio" name="cvMethod" checked={cvMethod === "text"} onChange={() => { setCVMethod("text"); setError(""); }} />
-          Nhập nội dung CV
-        </label>
-      </fieldset>
+      <ChoiceCards label="Phương thức nhập CV" value={cvMethod} disabled={busy || !!cv} onChange={value => { setCVMethod(value as "file" | "text" | "saved"); setError(""); }} options={[
+        {value: "file", label: "Tải file CV", description: "Dùng CV có sẵn ở định dạng PDF hoặc DOCX."},
+        {value: "text", label: "Nhập nội dung CV", description: "Dán văn bản khi chưa có file hoặc muốn tránh lỗi OCR."},
+        ...(savedCVs.length ? [{value: "saved", label: "Dùng CV đã lưu", description: "Chọn từ thư viện của bạn, không cần tải lên và đọc lại file."}] : []),
+      ]} />
       {cvMethod === "file" ? (
         <>
-          <p className="muted">PDF có văn bản hoặc DOCX · tối đa 5 MB, 50 trang PDF và 30.000 ký tự. Chưa hỗ trợ DOC hoặc PDF scan.</p>
-          <label>
-            Chọn CV
-            <input type="file" accept=".pdf,.docx" required disabled={busy || !!cv}
-              onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); }} />
-          </label>
+          <p className="muted">PDF hoặc DOCX · tối đa 5 MB, 50 trang PDF và 30.000 ký tự. PDF ảnh/scan tự thử OCR tối đa 5 trang; nhận dạng có thể sai chữ hoặc dấu tiếng Việt. Có thể chọn Nhập nội dung CV để dùng văn bản chính xác.</p>
+          <FilePicker label="Chọn CV" required disabled={busy || !!cv} onFiles={files => { setFile(files[0] || null); setError(""); }} />
         </>
+      ) : cvMethod === "saved" ? (
+        <><ChoiceSelect label="CV trong thư viện" value={savedId} disabled={busy || !!cv} onChange={setSavedId} options={savedCVs.map(item => ({value: item.id, label: item.filename}))} /><p className="muted">Hiển thị tối đa 20 CV gần nhất. <a href="#/profile">Quản lý thư viện CV ↗</a></p></>
       ) : (
         <label>
           Nội dung CV
@@ -302,6 +320,7 @@ function ApplyForm({ job }: { job: Job }) {
           dụng.
         </span>
       </label>
+      {aiEnabled === false && <p className="notice">Phân tích AI đang tạm dừng. Bạn vẫn có thể gửi hồ sơ để nhà tuyển dụng xem xét thủ công; hồ sơ có đồng ý AI sẽ chờ khi dịch vụ được bật lại.</p>}
       <label className="check-row">
         <input
           type="checkbox"
@@ -322,6 +341,7 @@ function ApplyForm({ job }: { job: Job }) {
         tự quyết định tuyển dụng.
       </p>
       <ErrorNotice message={error} />
+      {busy && <p className="submit-progress" role="status"><span className="loading-dot" aria-hidden="true" />{stage === "upload" ? "Đang tải và đọc CV. File scan có thể cần thêm thời gian để nhận dạng chữ." : "Đang gửi hồ sơ đến nhà tuyển dụng…"}</p>}
       <button className="primary" disabled={busy}>
         {busy ? "Đang gửi hồ sơ…" : "Nộp hồ sơ ứng tuyển"}
       </button>

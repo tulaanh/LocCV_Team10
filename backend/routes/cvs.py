@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from ..auth import current_user
 from ..database import get_db
@@ -14,7 +15,7 @@ router = APIRouter(prefix="/api/cvs")
 
 @router.get("")
 def my_cvs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(current_user), db=Depends(get_db)):
-    return paginate(db, select(CV).where(CV.owner_id == user.id).order_by(CV.created_at.desc()), cv_data, page, pageSize)
+    return paginate(db, select(CV).options(load_only(CV.id, CV.filename, CV.created_at)).where(CV.owner_id == user.id).order_by(CV.created_at.desc()), cv_data, page, pageSize)
 
 
 @router.post("", status_code=201)

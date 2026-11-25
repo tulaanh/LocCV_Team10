@@ -1,10 +1,13 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isPublicJobRead, PublicQueryCache } from "./publicCache";
+const publicJobs = new PublicQueryCache();
 
 type Config = {
   configured: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
   aiService: string;
+  aiEnabled: boolean;
 };
 let clientPromise: Promise<SupabaseClient | null> | undefined;
 let configPromise: Promise<Config> | undefined;
@@ -21,10 +24,10 @@ export function publicConfig() {
 export function authClient() {
   if (!clientPromise)
     clientPromise = publicConfig()
-      .then((config) => {
-        return config.configured
-          ? createClient(config.supabaseUrl, config.supabaseAnonKey)
-          : null;
+      .then(async (config) => {
+        if (!config.configured) return null;
+        const { createClient } = await import("@supabase/supabase-js");
+        return createClient(config.supabaseUrl, config.supabaseAnonKey);
       })
       .catch((error) => {
         clientPromise = undefined;
@@ -43,7 +46,9 @@ export class ApiError extends Error {
 }
 
 async function responseFor(path: string, init: RequestInit = {}) {
-  const client = await authClient();
+  if (init.signal?.aborted) throw new DOMException("Request aborted", "AbortError");
+  const client = isPublicJobRead(path, init.method) ? null : await authClient();
+  if (init.signal?.aborted) throw new DOMException("Request aborted", "AbortError");
   const { data } = client
     ? await client.auth.getSession()
     : { data: { session: null } };
@@ -73,7 +78,12 @@ async function responseFor(path: string, init: RequestInit = {}) {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return (await responseFor(path, init)).json();
+  if (isPublicJobRead(path, init.method)) {
+    return publicJobs.get(path, async () => (await responseFor(path, { ...init, signal: undefined })).json(), init.signal);
+  }
+  const response = await responseFor(path, init);
+  if ((init.method || "GET").toUpperCase() !== "GET") publicJobs.clear();
+  return response.json();
 }
 export const json = (method: string, body: unknown): RequestInit => ({
   method,
