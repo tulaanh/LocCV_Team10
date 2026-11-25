@@ -50,7 +50,7 @@ def accessible_cv(db, cv_id, user):
     if cv.owner_id == user.id:
         return cv
     if user.role == "recruiter":
-        permitted = db.scalar(select(Application.id).join(Job, Application.job_id == Job.id).join(Company).where(Application.cv_id == cv_id, Company.owner_id == user.id))
+        permitted = db.scalar(select(Application.id).join(Job, Application.job_id == Job.id).join(Company).where(Application.cv_id == cv_id, Company.owner_id == user.id).limit(1))
         if permitted:
             return cv
     raise HTTPException(403, "Bạn không có quyền truy cập CV này.")
@@ -69,7 +69,7 @@ def delete_cv(cv_id: str, request: Request, user=Depends(current_user), db=Depen
     cv = accessible_cv(db, cv_id, user)
     if cv.owner_id != user.id:
         raise HTTPException(403, "Chỉ người tải lên được xóa CV.")
-    if db.scalar(select(Application.id).where(Application.cv_id == cv.id)):
+    if db.scalar(select(Application.id).where(Application.cv_id == cv.id).limit(1)):
         raise HTTPException(409, "CV đang gắn với hồ sơ ứng tuyển; không thể xóa.")
     if cv.storage_path is not None:
         request.app.state.storage.delete(cv.storage_path)

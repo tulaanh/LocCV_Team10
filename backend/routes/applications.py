@@ -63,13 +63,9 @@ def apply(job_id: str, body: ApplicationInput, request: Request, user=Depends(ca
     application = Application(job_id=job.id, candidate_id=user.id, cv_id=cv.id, source="website",
                               candidate_name=user.name or user.email, cover=body.cover, ai_consent=body.aiConsent)
     db.add(application)
-    try:
-        db.flush()
-        enqueue(db, application, job, request.app.state.settings)
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "Bạn đã ứng tuyển vào tin này.") from None
+    db.flush()
+    enqueue(db, application, job, request.app.state.settings)
+    db.commit()
     return application_data(application, db, request.app.state.settings)
 
 
@@ -107,9 +103,6 @@ def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...
             cv = store_upload(upload, user.id, request.app.state.storage)
             db.add(cv)
             db.flush()
-            duplicate = db.scalar(select(Application.id).join(CV, Application.cv_id == CV.id).where(Application.job_id == job.id, CV.content_hash == cv.content_hash, Application.cv_id != cv.id))
-            if duplicate:
-                raise HTTPException(409, "CV này đã có trong tin tuyển dụng.")
             application = Application(job_id=job.id, cv_id=cv.id, source="recruiter_upload", candidate_name=cv.filename, ai_consent=True)
             db.add(application)
             db.flush()
@@ -137,9 +130,6 @@ def import_text_cv(job_id: str, body: RecruiterCVTextInput, request: Request, us
     if not body.authorized:
         raise HTTPException(422, "Cần xác nhận quyền sử dụng CV và gửi nội dung sang AI.")
     cv = make_text_cv(body.text, user.id)
-    duplicate = db.scalar(select(Application.id).join(CV, Application.cv_id == CV.id).where(Application.job_id == job.id, CV.content_hash == cv.content_hash).limit(1))
-    if duplicate:
-        raise HTTPException(409, "CV này đã có trong tin tuyển dụng.")
     db.add(cv)
     db.flush()
     application = Application(job_id=job.id, cv_id=cv.id, source="recruiter_upload", candidate_name=body.name, ai_consent=True)

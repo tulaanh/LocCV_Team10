@@ -45,7 +45,7 @@ def update_company(body: CompanyInput, user=Depends(recruiter), db=Depends(get_d
 
 @router.get("/me/applications")
 def my_applications(request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
-    statement = select(Application).where(Application.candidate_id == user.id).order_by(Application.created_at.desc())
+    statement = select(Application).where(Application.candidate_id == user.id).order_by(Application.created_at.desc(), Application.id.desc())
     return paginate_applications(db, statement, request.app.state.settings, page, pageSize)
 
 

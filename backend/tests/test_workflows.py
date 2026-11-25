@@ -83,8 +83,6 @@ def test_apply_analyze_permissions_cache_and_revision(client, app, job, cv, job_
     assert result["items"][0]["candidateName"] == "Ứng viên thử"
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 200
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other-recruiter")).status_code == 403
-    response = client.post(f"/api/jobs/{job['id']}/applications", headers=headers(), json={"cvId": cv["id"], "agreed": True})
-    assert response.status_code == 409
     assert client.delete(f"/api/cvs/{cv['id']}", headers=headers()).status_code == 409
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"), json={"applicationIds": []})
     assert not process(app)
@@ -113,7 +111,29 @@ def test_manual_review_status_and_closed_job(client, app, job, cv):
     assert client.post(f"/api/jobs/{job['id']}/applications", headers=headers(), json={"cvId": cv['id'], "agreed": True}).status_code == 409
 
 
-def test_batch_partial_failure_and_duplicate(client, app, job):
+def test_candidate_can_submit_multiple_and_identical_cvs_to_same_job(client, app, job, cv):
+    first = apply(client, job, cv)
+    assert process(app)
+    assert app.state.analyzer.calls == 1
+
+    second = apply(client, job, cv)
+    assert second["id"] != first["id"]
+    assert second["analysis"]["status"] == "completed"
+    assert not process(app) and app.state.analyzer.calls == 1
+
+    duplicate_upload = client.post("/api/cvs", files={"file": ("candidate-copy.docx", docx_bytes())}, headers=headers())
+    assert duplicate_upload.status_code == 201, duplicate_upload.text
+    third = apply(client, job, duplicate_upload.json())
+    assert third["id"] not in {first["id"], second["id"]}
+    assert third["analysis"]["status"] == "completed"
+    assert app.state.analyzer.calls == 1
+
+    assert client.get("/api/me/applications", headers=headers()).json()["total"] == 3
+    assert client.get(f"/api/jobs/{job['id']}/applications", headers=headers("recruiter")).json()["total"] == 3
+    assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["total"] == 3
+
+
+def test_batch_partial_failure_and_identical_cvs(client, app, job):
     files = [("files", ("good.docx", docx_bytes())), ("files", ("bad.doc", b"not a docx")), ("files", ("corrupt.pdf", b"broken"))]
     endpoint = f"/api/jobs/{job['id']}/cv-imports"
     assert client.post(endpoint, headers=headers("recruiter"), files=files).status_code == 422
@@ -123,9 +143,24 @@ def test_batch_partial_failure_and_duplicate(client, app, job):
     assert len(response.json()["items"]) == 3
     assert len(app.state.storage.objects) == 1
     assert process(app)
-    duplicate = client.post(endpoint, headers=headers("recruiter"), data={"authorized": "true"}, files=[("files", ("again.docx", docx_bytes()))])
-    assert duplicate.json()["accepted"] == 0
-    assert len(app.state.storage.objects) == 1
+    identical = client.post(endpoint, headers=headers("recruiter"), data={"authorized": "true"}, files=[("files", ("again.docx", docx_bytes()))])
+    assert identical.status_code == 201, identical.text
+    assert identical.json()["accepted"] == 1
+    assert identical.json()["items"][0]["application"]["analysis"]["status"] == "completed"
+    assert len(app.state.storage.objects) == 2
+
+    same_batch = client.post(
+        endpoint,
+        headers=headers("recruiter"),
+        data={"authorized": "true"},
+        files=[("files", ("copy1.docx", docx_bytes())), ("files", ("copy2.docx", docx_bytes()))],
+    )
+    assert same_batch.status_code == 201, same_batch.text
+    assert same_batch.json()["accepted"] == 2
+    assert same_batch.json()["total"] == 2
+    assert len(app.state.storage.objects) == 4
+    batch_ids = [item["application"]["id"] for item in same_batch.json()["items"]]
+    assert len(set(batch_ids)) == 2
 
 
 def test_recruiter_import_text_cv(client, app, job):
@@ -145,7 +180,12 @@ def test_recruiter_import_text_cv(client, app, job):
     assert process(app)
     analyses = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
     assert analyses["items"][0]["result"]["requirementMatches"][0]["evidence"] == [body["text"]]
-    assert client.post(endpoint, headers=headers("recruiter"), json=body).status_code == 409
+    second = client.post(endpoint, headers=headers("recruiter"), json=body)
+    assert second.status_code == 201, second.text
+    second_app = second.json()
+    assert second_app["id"] != application["id"]
+    assert second_app["analysis"]["status"] == "completed"
+    assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["total"] == 2
     assert not app.state.storage.objects
 
 

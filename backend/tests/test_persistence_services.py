@@ -137,6 +137,71 @@ def test_migrations_upgrade_check_and_postgres_sql(tmp_path, monkeypatch):
     assert "ENABLE ROW LEVEL SECURITY" in output.getvalue()
     assert "lease_expires_at" in output.getvalue()
     assert "CREATE UNIQUE INDEX uq_users_normalized_email" in output.getvalue()
+    assert "DROP CONSTRAINT uq_application_candidate_job" in output.getvalue()
+
+
+def test_multiple_applications_migration_upgrade_and_downgrade_guard(tmp_path, monkeypatch):
+    import backend.config
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import IntegrityError
+
+    class TestSettings:
+        database_url = f"sqlite:///{(tmp_path / 'multiple-apps.db').as_posix()}"
+
+    monkeypatch.setattr(backend.config, "Settings", TestSettings)
+    config = Config("alembic.ini")
+    command.upgrade(config, "20261125_hr_screening")
+    engine = create_engine(TestSettings.database_url)
+    ts = "2026-11-25 00:00:00"
+    insert_app = text(
+        "INSERT INTO applications (id, job_id, candidate_id, cv_id, source, candidate_name, cover, ai_consent, status, created_at) "
+        "VALUES (:id, 'job-1', 'cand-1', 'cv-1', 'website', 'Candidate', '', 1, 'received', :ts)"
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO users (id, email, role, name, phone) VALUES "
+                "('rec-1', 'rec@example.invalid', 'recruiter', 'Recruiter', ''), "
+                "('cand-1', 'cand@example.invalid', 'candidate', 'Candidate', '')"
+            ))
+            connection.execute(text(
+                "INSERT INTO companies (id, owner_id, name, info, location) "
+                "VALUES ('comp-1', 'rec-1', 'Company', '', 'HN')"
+            ))
+            connection.execute(text(
+                "INSERT INTO jobs (id, company_id, title, category, location, salary, description, requirements, "
+                "benefits, skills, experience, working_hours, weights, revision, is_open, created_at) VALUES "
+                "('job-1', 'comp-1', 'Dev', 'IT', 'HN', '10M', '[]', '[]', '[]', '[]', '', 'Full', '{}', 1, 1, :ts)"
+            ), {"ts": ts})
+            connection.execute(text(
+                "INSERT INTO cvs (id, owner_id, filename, storage_path, content_hash, text, created_at) "
+                "VALUES ('cv-1', 'cand-1', 'cv.docx', NULL, 'hash1', 'Synthetic CV text for migration test.', :ts)"
+            ), {"ts": ts})
+            connection.execute(insert_app, {"id": "app-1", "ts": ts})
+            connection.execute(text(
+                "INSERT INTO analyses (id, application_id, job_id, revision, cache_key, model, prompt_version, "
+                "snapshot, status, attempts, created_at, updated_at) VALUES "
+                "('ana-1', 'app-1', 'job-1', 1, 'key-1', 'gemini-3.8-flash', 'hr-screening-v1', '{}', 'pending', 0, :ts, :ts)"
+            ), {"ts": ts})
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(insert_app, {"id": "app-2", "ts": ts})
+
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(insert_app, {"id": "app-2", "ts": ts})
+            assert connection.execute(text("SELECT count(*) FROM applications")).scalar() == 2
+            assert connection.execute(text("SELECT count(*) FROM analyses")).scalar() == 1
+
+        with pytest.raises(RuntimeError, match="nhiều hồ sơ"):
+            command.downgrade(config, "20261125_hr_screening")
+
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT count(*) FROM applications")).scalar() == 2
+            connection.execute(text("DELETE FROM applications WHERE id = 'app-2'"))
+
+        command.downgrade(config, "20261125_hr_screening")
+    finally:
+        engine.dispose()
 
 
 def test_email_migration_preserves_duplicate_accounts_for_manual_resolution(tmp_path, monkeypatch):
