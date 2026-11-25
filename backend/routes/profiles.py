@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from ..auth import candidate, current_user, recruiter
 from ..database import get_db
-from ..models import Application, Company, Job, SavedJob
-from ..presenters import application_data, company_data, job_data, paginate, profile, paginate_jobs, paginate_applications
+from ..models import Application, Company, Job, SavedJob, StatusNotification, RecruiterNotification, now
+from ..presenters import timestamp, company_data, job_data, paginate, profile, paginate_jobs, paginate_applications
 from ..schemas import CompanyInput, ProfileInput
 
 router = APIRouter(prefix="/api")
@@ -44,9 +44,56 @@ def update_company(body: CompanyInput, user=Depends(recruiter), db=Depends(get_d
 
 
 @router.get("/me/applications")
-def my_applications(request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
+def my_applications(request: Request, applicationId: str | None = None, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
     statement = select(Application).where(Application.candidate_id == user.id).order_by(Application.created_at.desc(), Application.id.desc())
-    return paginate_applications(db, statement, request.app.state.settings, page, pageSize)
+    if applicationId:
+        statement = statement.where(Application.id == applicationId)
+    result = paginate_applications(db, statement, request.app.state.settings, page, pageSize)
+    reached = {item["id"]: {"received", item["status"]} for item in result["items"]}
+    if reached:
+        transitions = select(StatusNotification.application_id, StatusNotification.previous_status,
+                             StatusNotification.status).where(StatusNotification.application_id.in_(reached)).distinct()
+        for application_id, previous, status in db.execute(transitions):
+            reached[application_id].update((previous, status))
+        for item in result["items"]:
+            item["reachedStatuses"] = sorted(reached[item["id"]])
+    return result
+
+
+@router.get("/me/notifications")
+def notifications(page: int = Query(1, ge=1), pageSize: int = Query(10, ge=1, le=100),
+                  user=Depends(current_user), db=Depends(get_db)):
+    model = StatusNotification if user.role == "candidate" else RecruiterNotification
+    mine = model.candidate_id == user.id if user.role == "candidate" else model.recipient_id == user.id
+    statement = select(model).where(mine).order_by(model.id.desc())
+
+    def present(row):
+        data = {"id": row.id, "applicationId": row.application_id, "jobTitle": row.job_title,
+                "createdAt": timestamp(row.created_at),
+                "readAt": timestamp(row.read_at) if row.read_at else None}
+        if user.role == "candidate":
+            data["status"] = row.status
+        else:
+            data.update(kind=row.kind, jobId=row.job_id, candidateName=row.candidate_name)
+        return data
+
+    result = paginate(db, statement, present, page, pageSize)
+    result["unreadCount"] = db.scalar(select(func.count()).select_from(model)
+                                     .where(mine, model.read_at.is_(None)))
+    return result
+
+
+@router.put("/me/notifications/{notification_id}/read")
+def read_notification(notification_id: int, user=Depends(current_user), db=Depends(get_db)):
+    model = StatusNotification if user.role == "candidate" else RecruiterNotification
+    recipient = model.candidate_id if user.role == "candidate" else model.recipient_id
+    mine = (model.id == notification_id, recipient == user.id)
+    if db.scalar(select(model.id).where(*mine)) is None:
+        raise HTTPException(404, "Không tìm thấy thông báo.")
+    db.execute(update(model).where(*mine, model.read_at.is_(None)).values(read_at=now()))
+    db.commit()
+    return {"read": True}
+
 
 
 @router.get("/me/saved-jobs")

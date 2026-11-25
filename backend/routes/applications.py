@@ -4,14 +4,15 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import select, func, case
+from sqlalchemy import select, func, case, update
 from sqlalchemy.exc import IntegrityError
 
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
 from ..auth import candidate, recruiter
 from ..database import get_db
 from ..files import make_text_cv, store_upload
-from ..models import AIUsage, Analysis, Application, CV, now
+from ..notifications import notify_recruiter
+from ..models import AIUsage, Analysis, Application, CV, StatusNotification, now
 from ..presenters import analysis_data, application_data, paginate, paginate_applications
 from ..rubric import RECOMMENDATION_LABELS, RECOMMENDATIONS, evaluate_screening
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
@@ -46,6 +47,7 @@ def enqueue(db, application, job, settings):
     cached = db.scalar(select(Analysis).where(Analysis.cache_key == key, Analysis.status == "completed").limit(1))
     if cached:
         task.status, task.score, task.recommendation, task.result = "completed", cached.score, cached.recommendation, cached.result
+        notify_recruiter(db, application, job, "analysis_completed")
     db.add(task)
     return task
 
@@ -64,24 +66,51 @@ def apply(job_id: str, body: ApplicationInput, request: Request, user=Depends(ca
                               candidate_name=user.name or user.email, cover=body.cover, ai_consent=body.aiConsent)
     db.add(application)
     db.flush()
+    notify_recruiter(db, application, job, "application_received")
     enqueue(db, application, job, request.app.state.settings)
     db.commit()
     return application_data(application, db, request.app.state.settings)
 
 
-@router.get("/jobs/{job_id}/applications")
-def list_applications(job_id: str, request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
+@router.get("/jobs/{job_id}/applications/{application_id}")
+def get_recruiter_application(job_id: str, application_id: str, request: Request,
+                              user=Depends(recruiter), db=Depends(get_db)):
     owned_job(db, job_id, user)
-    return paginate_applications(db, select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc(), Application.id), request.app.state.settings, page, pageSize)
+    application = db.get(Application, application_id)
+    if not application or application.job_id != job_id:
+        raise HTTPException(404, "Không tìm thấy hồ sơ.")
+    return application_data(application, db, request.app.state.settings)
+
+
+@router.get("/jobs/{job_id}/applications")
+def list_applications(job_id: str, request: Request, applicationId: str | None = None,
+                      page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100),
+                      user=Depends(recruiter), db=Depends(get_db)):
+    owned_job(db, job_id, user)
+    statement = select(Application).where(Application.job_id == job_id)
+    if applicationId:
+        statement = statement.where(Application.id == applicationId)
+    return paginate_applications(db, statement.order_by(Application.created_at.desc(), Application.id),
+                                 request.app.state.settings, page, pageSize)
 
 
 @router.patch("/applications/{application_id}/status")
 def change_status(application_id: str, body: StatusInput, request: Request, user=Depends(recruiter), db=Depends(get_db)):
-    application = db.get(Application, application_id)
+    application = db.scalar(select(Application).where(Application.id == application_id).with_for_update())
     if not application:
         raise HTTPException(404, "Không tìm thấy hồ sơ.")
-    owned_job(db, application.job_id, user)
-    application.status = body.status
+    job = owned_job(db, application.job_id, user)
+    if application.status != body.status:
+        previous = application.status
+        changed = db.execute(update(Application).where(Application.id == application.id,
+                             Application.status == previous).values(status=body.status))
+        if not changed.rowcount:
+            db.refresh(application)
+            if application.status != body.status:
+                raise HTTPException(409, "Hồ sơ vừa thay đổi trạng thái. Hãy tải lại và thử lại.")
+        elif application.candidate_id:
+            db.add(StatusNotification(application_id=application.id, candidate_id=application.candidate_id,
+                                      previous_status=previous, status=body.status, job_title=job.title))
     db.commit()
     return application_data(application, db, request.app.state.settings)
 

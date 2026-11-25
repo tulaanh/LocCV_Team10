@@ -61,7 +61,7 @@ def insights(job_id: str, request: Request, user=Depends(recruiter), db=Depends(
     job = owned_job(db, job_id, user)
     counts = dict(db.execute(select(Application.status, func.count()).where(
         Application.job_id == job_id).group_by(Application.status)).all())
-    statuses = {key: counts.get(key, 0) for key in ("received", "reviewing", "shortlisted", "rejected")}
+    statuses = {key: counts.get(key, 0) for key in ("received", "reviewing", "shortlisted", "hired", "rejected")}
     manual = db.scalar(select(func.count()).select_from(Application).where(
         Application.job_id == job_id, Application.ai_consent.is_(False)))
     current = [Analysis.job_id == job_id, Analysis.revision == job.revision,

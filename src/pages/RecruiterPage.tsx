@@ -43,7 +43,7 @@ const emptyJob: JobInput = {
   isOpen: true,
 };
 
-export function RecruiterPage() {
+export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJobId?: string; focusedApplicationId?: string }) {
   const [company, setCompany] = useState<Company | null>(null),
     [jobs, setJobs] = useState<Page<Job> | null>(null);
   const [page, setPage] = useState(1),
@@ -56,13 +56,14 @@ export function RecruiterPage() {
     let alive = true;
     setError("");
     api<{ company: Company | null; jobs: Page<Job> }>(`/me/recruiter-overview?page=${page}`)
-      .then(({ company: nextCompany, jobs: nextJobs }) => {
+      .then(async ({ company: nextCompany, jobs: nextJobs }) => {
+        const focused = focusedJobId ? await api<Job>(`/me/jobs/${encodeURIComponent(focusedJobId)}`) : null;
         if (alive) {
           setCompany(nextCompany);
           setJobs(nextJobs);
           setSelected(
             (old) =>
-              nextJobs.items.find((item) => item.id === old?.id) ||
+              focused || nextJobs.items.find((item) => item.id === old?.id) ||
               nextJobs.items[0] ||
               null,
           );
@@ -74,7 +75,7 @@ export function RecruiterPage() {
     return () => {
       alive = false;
     };
-  }, [version, page]);
+  }, [version, page, focusedJobId]);
   async function close(job: Job) {
     try {
       await api(`/jobs/${job.id}/close`, { method: "POST" });
@@ -122,14 +123,14 @@ export function RecruiterPage() {
             <aside className="panel job-selector">
               <h2>{company.name}</h2>
               {jobs.items.length ? (
-                jobs.items.map((job) => (
+                (selected && !jobs.items.some(item => item.id === selected.id) ? [selected, ...jobs.items] : jobs.items).map((job) => (
                   <div
                     className={`selector-item ${selected?.id === job.id ? "selected" : ""}`}
                     key={job.id}
                   >
                     <button
                       className="selector-title"
-                      onClick={() => setSelected(job)}
+                      onClick={() => { if (focusedJobId) window.location.hash = "#/recruiter"; setSelected(job); }}
                     >
                       <strong>{job.title}</strong>
                       <small>
@@ -168,6 +169,7 @@ export function RecruiterPage() {
                 <RecruiterWorkspace
                   key={`${selected.id}-${selected.revision}`}
                   job={selected}
+                  focusedApplicationId={focusedApplicationId}
                 />
               ) : (
                 <div className="empty">
@@ -366,7 +368,7 @@ function JobForm({
   );
 }
 
-function RecruiterWorkspace({ job }: { job: Job }) {
+function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedApplicationId?: string }) {
   const {aiService, aiEnabled} = useAuth();
   const [applications, setApplications] = useState<Page<Application> | null>(
       null,
@@ -388,6 +390,14 @@ function RecruiterWorkspace({ job }: { job: Job }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const pendingStatuses = useRef(new Map<string, ApplicationStatus>());
   const statusGeneration = useRef(0);
+  const focusedRow = useRef<HTMLElement>(null);
+  const scrolledToFocus = useRef(false);
+  useEffect(() => {
+    if (focusedApplicationId && applications?.items.some(item => item.id === focusedApplicationId) && !scrolledToFocus.current) {
+      focusedRow.current?.scrollIntoView({ block: "center" });
+      scrolledToFocus.current = true;
+    }
+  }, [applications, focusedApplicationId]);
   const [savingStatuses, setSavingStatuses] = useState<Record<string, boolean>>({});
   useEffect(() => {
     const controller = new AbortController();
@@ -401,7 +411,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       const generation = statusGeneration.current;
       try {
         const [nextApplications, nextAnalyses] = await Promise.all([
-          api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}`, { signal: controller.signal }),
+          api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}${focusedApplicationId ? "&applicationId=" + encodeURIComponent(focusedApplicationId) : ""}`, { signal: controller.signal }),
           api<AnalysisPage>(`/jobs/${job.id}/analyses?page=${rankPage}`, { signal: controller.signal }),
         ]);
         if (controller.signal.aborted) return;
@@ -419,7 +429,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
     const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
     void load(); document.addEventListener("visibilitychange", visible);
     return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [job.id, page, rankPage, version, busy, aiEnabled]);
+  }, [job.id, page, rankPage, version, busy, aiEnabled, focusedApplicationId]);
   async function importFiles(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -704,11 +714,13 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       </section>
       <section className="panel">
         <h2>Hồ sơ nhận được</h2>
+        {focusedApplicationId && <a className="text-button" href="#/recruiter">Xem tất cả hồ sơ</a>}
         <p className="muted">Tiến độ do nhà tuyển dụng cập nhật: mới nhận → đang xem xét → danh sách ngắn hoặc từ chối. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
         {applications && (
           <>
+            {focusedApplicationId && applications.items.length === 0 && <p>Không tìm thấy hồ sơ.</p>}
             {applications.items.map((item) => (
-              <article className="applicant-row" key={item.id}>
+              <article className="applicant-row" key={item.id} ref={item.id === focusedApplicationId ? focusedRow : undefined}>
                 <div className="panel-heading">
                   <div>
                     <h3>{item.candidateName}</h3>
@@ -720,11 +732,12 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                     </p>
                   </div>
                   <div className="application-status-control"><ChoiceSelect compact menuTitle="Tiến độ xử lý hồ sơ" disabled={!!savingStatuses[item.id]} label={`Trạng thái ${item.candidateName}`} value={item.status} onChange={value => void status(item.id, value as ApplicationStatus)} options={Object.entries(statuses).map(([value, label]) => ({ value, label, description: {
-                    received: "Hồ sơ đã được tiếp nhận, chờ xem xét.", reviewing: "Nhà tuyển dụng đang đọc và đánh giá hồ sơ.", shortlisted: "Được chọn vào vòng xem xét tiếp theo.", rejected: "Không tiếp tục với hồ sơ trong đợt tuyển này.",
+                    received: "Hồ sơ đã được tiếp nhận, chờ xem xét.", reviewing: "Nhà tuyển dụng đang đọc và đánh giá hồ sơ.", shortlisted: "Được chọn vào vòng xem xét tiếp theo.", hired: "Ứng viên đã trúng tuyển vị trí này.", rejected: "Không tiếp tục với hồ sơ trong đợt tuyển này.",
                   }[value] }))} />{savingStatuses[item.id] && <small aria-live="polite">Đang lưu thay đổi…</small>}</div>
                 </div>
                 {item.cover && <p className="cover-text">{item.cover}</p>}
                 <div className="button-row">
+                  {item.analysis && <button className="text-button" onClick={() => setResult(item.analysis)}>Xem phiếu sàng lọc</button>}
                   <button
                     className="text-button"
                     onClick={() =>
@@ -759,7 +772,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                 )}
               </article>
             ))}
-            {!applications.items.length && (
+            {!focusedApplicationId && !applications.items.length && (
               <p className="muted">
                 Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.
               </p>

@@ -5,14 +5,32 @@ import { api, downloadCV, json } from "../lib/api";
 import {
   analysisStatuses,
   dateLabel,
-  statuses,
   validateCV,
 } from "../lib/format";
 import { CompanyEditor } from "../components/CompanyEditor";
 import { FilePicker } from "../components/FilePicker";
 import type { Application, CV, Page, Company } from "../types";
 
-export function HistoryPage() {
+function ApplicationProgress({ item }: { item: Application }) {
+  const steps = [
+    ["received", "Đã tiếp nhận"], ["reviewing", "Đang xem xét"],
+    ["shortlisted", "Vào danh sách ngắn"],
+    item.status === "rejected" ? ["rejected", "Từ chối"] : ["hired", "Trúng tuyển"],
+  ];
+  return <ol className="application-progress" aria-label="Tiến độ xét duyệt">
+    {steps.map(([step, label]) => {
+      const current = item.status === step;
+      const reached = current || item.reachedStatuses?.some(status => status === step);
+      return <li key={step} aria-current={current ? "step" : undefined}
+        className={reached ? step === "rejected" ? "declined" : "reached" : undefined}>
+        <span aria-hidden="true">{current ? step === "rejected" ? "×" : "●" : reached ? "✓" : "○"}</span>
+        {label}
+      </li>;
+    })}
+  </ol>;
+}
+
+export function HistoryPage({ applicationId }: { applicationId?: string }) {
   const { aiEnabled } = useAuth();
   const [data, setData] = useState<Page<Application> | null>(null),
     [page, setPage] = useState(1),
@@ -26,7 +44,7 @@ export function HistoryPage() {
       if (inFlight || !alive) return;
       if (document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
       inFlight = true;
-      return api<Page<Application>>(`/me/applications?page=${page}`)
+      return api<Page<Application>>(`/me/applications?page=${page}${applicationId ? "&applicationId=" + encodeURIComponent(applicationId) : ""}`)
         .then((result) => {
           if (alive) {
             setData(result);
@@ -46,13 +64,14 @@ export function HistoryPage() {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [page, aiEnabled]);
+  }, [page, aiEnabled, applicationId]);
   return (
     <main className="workspace container">
       <h1>Hồ sơ đã nộp</h1>
       <p className="muted">
         Theo dõi trạng thái xét duyệt và kết quả phân tích của từng hồ sơ.
       </p>
+      {applicationId && <a className="text-button" href="#/history">Xem tất cả hồ sơ đã nộp</a>}
       <ErrorNotice message={error} />
       {!data && !error && <Loading />}
       {data && (
@@ -67,8 +86,9 @@ export function HistoryPage() {
                     </a>
                     <p className="muted">{dateLabel(item.createdAt)}</p>
                   </div>
-                  <span className="pill">{statuses[item.status]}</span>
+
                 </div>
+                <ApplicationProgress item={item} />
                 <p>{item.cv.filename}</p>
                 <button
                   className="text-button"
@@ -96,7 +116,7 @@ export function HistoryPage() {
             ))}
           </div>
           {!data.items.length && (
-            <div className="empty">
+            applicationId ? <div className="empty">Không tìm thấy hồ sơ.</div> : <div className="empty">
               Bạn chưa nộp hồ sơ.{" "}
               <a className="text-button" href="#/">
                 Khám phá việc làm

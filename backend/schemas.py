@@ -115,7 +115,7 @@ class RecruiterCVTextInput(CVTextInput):
 
 
 class StatusInput(Input):
-    status: Literal["received", "reviewing", "shortlisted", "rejected"]
+    status: Literal["received", "reviewing", "shortlisted", "hired", "rejected"]
 
 
 class AnalysisInput(Input):

@@ -122,7 +122,7 @@ export type Analysis = {
   updatedAt: string;
 };
 export type ApplicationStatus =
-  "received" | "reviewing" | "shortlisted" | "rejected";
+  "received" | "reviewing" | "shortlisted" | "hired" | "rejected";
 export type Application = {
   id: string;
   jobId: string;
@@ -132,6 +132,7 @@ export type Application = {
   cover: string;
   aiConsent: boolean;
   status: ApplicationStatus;
+  reachedStatuses?: ApplicationStatus[];
   createdAt: string;
   cv: CV;
   analysis: Analysis | null;

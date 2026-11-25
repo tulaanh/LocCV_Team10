@@ -84,6 +84,35 @@ class Application(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class StatusNotification(Base):
+    __tablename__ = "status_notifications"
+    __table_args__ = (Index("ix_notifications_recipient_id", "candidate_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    job_title: Mapped[str] = mapped_column(String(200))
+    previous_status: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RecruiterNotification(Base):
+    __tablename__ = "recruiter_notifications"
+    __table_args__ = (Index("ix_recruiter_notifications_recipient_id", "recipient_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipient_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"))
+    job_title: Mapped[str] = mapped_column(String(200))
+    candidate_name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Analysis(Base):
     __tablename__ = "analyses"
     __table_args__ = (UniqueConstraint("application_id", "cache_key", name="uq_analysis_cache"),)

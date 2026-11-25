@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { NotificationBell } from "./NotificationBell";
 import { useAuth } from "../auth";
 import type { Job, Page } from "../types";
 
@@ -34,6 +35,7 @@ export function Header({ path = "/" }: { path?: string }) {
         <div className="account">
           {user ? (
             <>
+              <NotificationBell key={user.id} role={user.role} />
               <a className="account-name" href="#/profile" aria-label="Hồ sơ tài khoản" aria-current={path === "/profile" ? "page" : undefined}>
                 <span className="account-full-name">{user.name || user.email}</span><span className="account-short-name">Hồ sơ</span>
               </a>

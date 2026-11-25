@@ -133,6 +133,30 @@ def test_candidate_can_submit_multiple_and_identical_cvs_to_same_job(client, app
     assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["total"] == 3
 
 
+def test_candidate_decision_notifications(client, job, cv):
+    application = apply(client, job, cv, ai=False)
+    inbox = "/api/me/notifications"
+    status_url = f"/api/applications/{application['id']}/status"
+    history = f"/api/me/applications?applicationId={application['id']}"
+    assert client.get(inbox, headers=headers()).json()["unreadCount"] == 0
+    for status in ("hired", "hired", "rejected"):
+        assert client.patch(status_url, headers=headers("recruiter"), json={"status": status}).status_code == 200
+    result = client.get(inbox + "?pageSize=1", headers=headers()).json()
+    assert result["unreadCount"] == result["total"] == 2
+    newest = result["items"][0]
+    assert (newest["applicationId"], newest["jobTitle"], newest["status"]) == (application["id"], job["title"], "rejected")
+    assert client.get(inbox + "?pageSize=1&page=2", headers=headers()).json()["items"][0]["status"] == "hired"
+    assert set(client.get(history, headers=headers()).json()["items"][0]["reachedStatuses"]) == {"received", "hired", "rejected"}
+    assert client.get(history, headers=headers("other")).json()["total"] == 0
+    assert client.get(inbox, headers=headers("other")).json()["total"] == 0
+    read_url = f"{inbox}/{newest['id']}/read"
+    assert client.put(read_url, headers=headers("other")).status_code == 404
+    for _ in range(2):
+        assert client.put(read_url, headers=headers()).status_code == 200
+    result = client.get(inbox, headers=headers()).json()
+    assert result["unreadCount"] == 1 and result["items"][0]["readAt"]
+
+
 def test_batch_partial_failure_and_identical_cvs(client, app, job):
     files = [("files", ("good.docx", docx_bytes())), ("files", ("bad.doc", b"not a docx")), ("files", ("corrupt.pdf", b"broken"))]
     endpoint = f"/api/jobs/{job['id']}/cv-imports"
@@ -254,3 +278,62 @@ def test_recover_running_and_csv(client, app, job, cv):
     export = client.get(f"/api/jobs/{job['id']}/results.csv", headers=headers("recruiter"))
     assert export.status_code == 200 and "Đề xuất phỏng vấn" in export.text
     assert client.get(f"/api/jobs/{job['id']}/results.csv", headers=headers("other-recruiter")).status_code == 403
+
+
+
+def test_recruiter_inbox_application_analysis_and_permissions(client, app, job, cv):
+    application = apply(client, job, cv)
+    inbox = "/api/me/notifications"
+    recruiter_headers = headers("recruiter")
+    first = client.get(inbox, headers=recruiter_headers).json()
+    assert first["unreadCount"] == 1
+    notice = first["items"][0]
+    assert notice["kind"] == "application_received"
+    assert notice["jobId"] == job["id"] and notice["applicationId"] == application["id"]
+    assert client.get(inbox, headers=headers("other-recruiter")).json()["total"] == 0
+    assert client.put(f"{inbox}/{notice['id']}/read", headers=headers("other-recruiter")).status_code == 404
+    assert client.get(f"/api/me/jobs/{job['id']}", headers=headers("other-recruiter")).status_code == 403
+    target = f"/api/jobs/{job['id']}/applications?applicationId={application['id']}"
+    assert client.get(target, headers=recruiter_headers).json()["items"][0]["id"] == application["id"]
+    assert client.get(target, headers=headers("other-recruiter")).status_code == 403
+    assert client.put(f"{inbox}/{notice['id']}/read", headers=recruiter_headers).status_code == 200
+    assert client.get(inbox, headers=recruiter_headers).json()["unreadCount"] == 0
+    rejected = client.post(f"/api/jobs/{job['id']}/applications", headers=headers(),
+                           json={"cvId": cv["id"], "agreed": False, "aiConsent": True})
+    assert rejected.status_code == 422
+    assert client.get(inbox, headers=recruiter_headers).json()["total"] == 1
+    assert process(app)
+    result = client.get(inbox, headers=recruiter_headers).json()
+    assert result["total"] == 2 and result["items"][0]["kind"] == "analysis_completed"
+    assert not process(app)
+    assert client.get(inbox, headers=recruiter_headers).json()["total"] == 2
+
+
+def test_recruiter_inbox_ai_failure_and_retry(client, app, job, cv):
+    class Failure:
+        async def analyze(self, text, snapshot, model):
+            raise ValueError("synthetic failure")
+    app.state.analyzer = Failure()
+    application = apply(client, job, cv)
+    assert process(app)
+    inbox = "/api/me/notifications"
+    assert client.get(inbox, headers=headers("recruiter")).json()["items"][0]["kind"] == "analysis_failed"
+    from .fakes import FakeAnalyzer
+    app.state.analyzer = FakeAnalyzer()
+    client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"),
+                json={"applicationIds": [application["id"]]})
+    assert process(app)
+    kinds = [item["kind"] for item in client.get(inbox, headers=headers("recruiter")).json()["items"]]
+    assert kinds == ["analysis_completed", "analysis_failed", "application_received"]
+
+
+def test_cached_analysis_creates_recruiter_notice(client, app, job, cv):
+    apply(client, job, cv)
+    assert process(app)
+    other_cv = client.post("/api/cvs", files={"file": ("candidate.docx", docx_bytes())},
+                           headers=headers("other")).json()
+    response = client.post(f"/api/jobs/{job['id']}/applications", headers=headers("other"),
+                           json={"cvId": other_cv["id"], "agreed": True, "aiConsent": True})
+    assert response.status_code == 201 and response.json()["analysis"]["status"] == "completed"
+    recent = client.get("/api/me/notifications", headers=headers("recruiter")).json()["items"][:2]
+    assert {item["kind"] for item in recent} == {"application_received", "analysis_completed"}

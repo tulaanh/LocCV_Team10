@@ -53,6 +53,11 @@ def recruiter_overview(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=
     return {"company": company_data(company) if company else None, "jobs": paginate_jobs(db, statement, page, pageSize)}
 
 
+@router.get("/me/jobs/{job_id}")
+def my_job(job_id: str, user=Depends(recruiter), db=Depends(get_db)):
+    return job_data(owned_job(db, job_id, user), db)
+
+
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, db=Depends(get_db)):
     return job_data(require_job(db, job_id), db)

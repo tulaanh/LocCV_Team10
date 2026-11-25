@@ -14,6 +14,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .models import AIUsage, Analysis, Application, CV, Job, now, uid
+from .notifications import notify_recruiter
 from .schemas import AIResult
 from .rubric import SCREENING_VERSION, derive_criteria, evaluate_screening
 from .text_clean import clean_extracted_text, normalize_for_evidence
@@ -459,17 +460,22 @@ class AnalysisWorker:
             result = validate_evidence(aggregate_results(runs, criteria), text, snapshot)
         screening = evaluate_screening(result.requirementMatches, criteria) if (result and criteria) else None
         with self.sessions() as db:
-            task = db.get(Analysis, task_id)
-            if task.lease_owner != self.owner:
+            finished = db.execute(update(Analysis).where(Analysis.id == task_id, Analysis.lease_owner == self.owner,
+                                                        Analysis.status == "running").values(
+                status="completed" if result else "failed",
+                result=result.model_dump() if result else None,
+                recommendation=screening["recommendation"] if screening else None,
+                score=screening["priority"] if screening else None,
+                error=None if result else failure,
+                debug_output=sanitize_debug(debug_output, self.settings) if not result and debug_output else None,
+                updated_at=now(), lease_owner=None, lease_expires_at=None))
+            if finished.rowcount != 1:
+                db.rollback()
                 return True
-            task.status = "completed" if result else "failed"
-            task.result = result.model_dump() if result else None
-            task.recommendation = screening["recommendation"] if screening else None
-            task.score = screening["priority"] if screening else None
-            task.error = None if result else failure
-            task.debug_output = sanitize_debug(debug_output, self.settings) if not result and debug_output else None
-            task.updated_at = now()
-            task.lease_owner, task.lease_expires_at = None, None
+            task = db.get(Analysis, task_id)
+            application = db.get(Application, task.application_id)
+            notify_recruiter(db, application, db.get(Job, task.job_id),
+                             "analysis_completed" if result else "analysis_failed")
             db.commit()
         logger.info("analysis_id=%s status=%s", task_id, "completed" if result else "failed")
         return True

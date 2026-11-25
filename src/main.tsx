@@ -26,7 +26,9 @@ function App() {
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const path = hash.slice(1);
-  const protectedPage = [
+  const focusedApplication = /^\/history\/([a-zA-Z0-9-]+)$/.exec(path)?.[1];
+  const focusedRecruiter = /^\/recruiter\/([^/]+)\/([a-zA-Z0-9-]+)$/.exec(path);
+  const protectedPage = !!focusedApplication || !!focusedRecruiter || [
     "/history",
     "/saved",
     "/profile",
@@ -42,18 +44,18 @@ function App() {
     catch { content = <main className="workspace container"><div className="empty" role="alert"><h1>Liên kết không hợp lệ</h1><p>Địa chỉ tin tuyển dụng bị sai định dạng.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>; }
   }
   else if (path === "/profile") content = <ProfilePage />;
-  else if (path === "/recruiter")
+  else if (path === "/recruiter" || focusedRecruiter)
     content =
       user?.role === "recruiter" ? (
-        <RecruiterPage />
+        <RecruiterPage focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
       ) : (
         <div className="empty">Chức năng dành cho nhà tuyển dụng.</div>
       );
-  else if (path === "/history" || path === "/saved")
+  else if (path === "/history" || focusedApplication || path === "/saved")
     content =
       user?.role === "candidate" ? (
-        path === "/history" ? (
-          <HistoryPage />
+        path !== "/saved" ? (
+          <HistoryPage key={user.id + path} applicationId={focusedApplication} />
         ) : (
           <JobsPage key="saved" saved />
         )

@@ -20,7 +20,7 @@ def test_status_is_persisted_visible_to_candidate_and_never_changes_ai_result(cl
     assert process(app)
     endpoint = f"/api/applications/{application['id']}/status"
     before = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
-    for status in ("reviewing", "shortlisted", "rejected", "received"):
+    for status in ("reviewing", "shortlisted", "hired", "rejected", "received"):
         assert client.patch(endpoint, headers=headers("other-recruiter"), json={"status": status}).status_code == 403
         assert client.patch(endpoint, headers=headers(), json={"status": status}).status_code == 403
         response = client.patch(endpoint, headers=headers("recruiter"), json={"status": status})
@@ -29,4 +29,4 @@ def test_status_is_persisted_visible_to_candidate_and_never_changes_ai_result(cl
         assert candidate["status"] == status
     after = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
     assert before["id"] == after["id"] and before["recommendation"] == after["recommendation"] and before["result"] == after["result"]
-    assert client.patch(endpoint, headers=headers("recruiter"), json={"status": "hired"}).status_code == 422
+    assert client.patch(endpoint, headers=headers("recruiter"), json={"status": "unknown"}).status_code == 422

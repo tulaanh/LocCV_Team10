@@ -15,6 +15,7 @@ export const statuses: Record<ApplicationStatus, string> = {
   received: "Mới nhận",
   reviewing: "Đang xem xét",
   shortlisted: "Danh sách ngắn",
+  hired: "Trúng tuyển",
   rejected: "Từ chối",
 };
 export const analysisStatuses = {

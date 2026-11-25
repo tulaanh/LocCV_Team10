@@ -145,7 +145,7 @@ test('candidate uploads, applies, sees history and saves a job', async ({page}) 
   await page.getByRole('link', {name: 'Theo dõi hồ sơ'}).click();
   await expect(page.getByRole('heading', {name: 'Hồ sơ đã nộp', exact: true})).toBeVisible();
   await expect(page.getByText('candidate.docx', {exact: true})).toBeVisible();
-  await expect(page.getByText('Mới nhận', {exact: true})).toBeVisible();
+  await expect(page.locator('.application-progress [aria-current=step]').filter({hasText: 'Đã tiếp nhận'})).toBeVisible();
   await page.screenshot({path: 'artifacts/candidate-history.png', fullPage: true});
   await page.getByRole('link', {name: 'Tin đã lưu', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React'})).toBeVisible();
@@ -498,4 +498,57 @@ test('unknown and malformed routes show useful pages instead of breaking the app
   await expect(page.locator('.discovery-card').first()).toBeVisible();
   await page.goto('/#/jobs/%E0%A4%A');
   await expect(page.getByRole('heading', {name: 'Liên kết không hợp lệ', exact: true})).toBeVisible();
+});
+
+test('candidate sees a new recruiter decision and reads it on mobile', async ({page, request}) => {
+  const candidate = {Authorization: 'Bearer candidate'};
+  const cv = await request.post('/api/cvs/text', {headers: candidate, data: {text: 'Synthetic marketing applicant with experience in content planning.'}});
+  const application = await request.post('/api/jobs/cham-soc-khach-hang/applications', {
+    headers: candidate, data: {cvId: (await cv.json()).id, agreed: true, aiConsent: false}
+  });
+  expect(application.ok()).toBeTruthy();
+  const {id} = await application.json();
+  await page.setViewportSize({width: 390, height: 844});
+  await login(page, 'candidate');
+  const bell = page.getByRole('button', {name: /^Thông báo,/});
+  await bell.click();
+  await expect(page.getByRole('dialog').locator('.notice-item, p').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  const update = await request.patch(`/api/applications/${id}/status`, {
+    headers: {Authorization: 'Bearer recruiter'}, data: {status: 'hired'}
+  });
+  expect(update.ok()).toBeTruthy();
+  await expect(page.locator('.notification-toast')).toContainText('trúng tuyển', {timeout: 18000});
+  await bell.click();
+  await page.getByRole('dialog').getByRole('button', {name: /trúng tuyển vị trí Chuyên viên chăm sóc khách hàng/}).click();
+  await expect(page).toHaveURL(new RegExp('/history/' + id + '$'));
+  await expect(page.locator('.application-progress [aria-current=step]')).toContainText('Trúng tuyển');
+  await expect(page.locator('.application-progress .reached')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  await page.reload();
+  await bell.click();
+  await expect(page.getByRole('dialog').getByRole('button', {name: /trúng tuyển vị trí Chuyên viên chăm sóc khách hàng/})).toContainText('Đã đọc');
+});
+
+
+test('recruiter opens a new application from the notification bell', async ({page, request}) => {
+  const cvResponse = await request.post('/api/cvs/text', {headers: {Authorization: 'Bearer candidate'}, data: {text: 'Synthetic candidate with accounting and spreadsheet experience for testing.'}});
+  const applicationResponse = await request.post('/api/jobs/ke-toan-tong-hop/applications', {
+    headers: {Authorization: 'Bearer candidate'},
+    data: {cvId: (await cvResponse.json()).id, agreed: true, aiConsent: false}
+  });
+  expect(applicationResponse.ok()).toBeTruthy();
+  const application = await applicationResponse.json();
+  await page.setViewportSize({width: 390, height: 844});
+  await login(page, 'recruiter');
+  await page.getByRole('button', {name: /Thông báo, [1-9]/}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', {name: /Ứng viên thử đã ứng tuyển vị trí Kế toán tổng hợp/}).click();
+  await expect(page).toHaveURL(new RegExp('/recruiter/ke-toan-tong-hop/' + application.id + '$'));
+  await expect(page.getByRole('heading', {name: 'Kế toán tổng hợp'})).toBeVisible();
+  await expect(page.locator('.applicant-row').getByRole('heading', {name: 'Ứng viên thử'})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  await page.reload();
+  await page.getByRole('button', {name: /Thông báo,/}).click();
+  await expect(page.getByRole('dialog').getByRole('button', {name: /Ứng viên thử đã ứng tuyển vị trí Kế toán tổng hợp/})).toContainText('Đã đọc');
 });
