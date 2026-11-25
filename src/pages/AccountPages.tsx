@@ -86,7 +86,7 @@ export function HistoryPage() {
                     : item.analysis?.stale
                       ? "Yêu cầu hoặc cấu hình AI đã thay đổi, kết quả cũ cần đánh giá lại."
                       : item.analysis
-                        ? `AI: ${analysisStatuses[item.analysis.status]}${item.analysis.score !== null ? ` · ${item.analysis.score}/100` : ""}`
+                        ? `AI: ${analysisStatuses[item.analysis.status]}`
                         : "Chưa có kết quả AI."}
                 </p>
                 {item.analysis?.error && (

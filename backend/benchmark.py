@@ -7,17 +7,18 @@ import asyncio
 import csv
 import hashlib
 import json
+import math
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .ai import (PROMPT_VERSION, make_analyzer, redact_contacts, reserve_ai_request,
-                 safe_error, validate_evidence, weighted_score)
+                 safe_error, validate_evidence)
 from .config import Settings
 from .database import make_database
 from .demo_data import generate
 from .files import extract_text
-from .rubric import SCORING_VERSION, STATUS_POINTS
+from .rubric import RECOMMENDATIONS, SCREENING_VERSION, STATUS_POINTS, evaluate_screening
 from .schemas import AIResult, JobInput
 
 FIELDS = ["caseId", "requirementId", "status", "evidence", "note"]
@@ -36,16 +37,16 @@ def prepare(directory):
     for job in generate(directory / "cvs"):
         skills = job["snapshot"]["skills"]
         rubric = []
-        for index, (text, category, weight, full, partial) in enumerate([
-            (f"Thực hành {skills[0]}", "skills", 35, f"Có công việc hoặc dự án cụ thể áp dụng {skills[0]}.", f"Chỉ đề cập kiến thức hoặc đang học {skills[0]}, chưa có công việc thực hành."),
-            (f"Thực hành {skills[1]}", "skills", 25, f"Có công việc hoặc dự án cụ thể áp dụng {skills[1]}.", f"Chỉ đề cập kiến thức hoặc đang học {skills[1]}, chưa có công việc thực hành."),
-            ("Ít nhất hai năm kinh nghiệm liên quan", "experience", 25, "CV ghi rõ ít nhất hai năm làm việc liên quan đến vị trí; không cộng chồng thời gian.", "Có kinh nghiệm liên quan dưới hai năm hoặc có công việc liên quan nhưng chưa rõ thời gian."),
-            ("Dự án hoặc thành tích liên quan", "projects", 15, "Có công việc/dự án liên quan với kết quả cụ thể hoặc số liệu được ghi rõ.", "Có mô tả dự án hoặc công việc liên quan nhưng chưa có kết quả cụ thể."),
+        for index, (text, category, importance, full, partial) in enumerate([
+            (f"Thực hành {skills[0]}", "skills", "required", f"Có công việc hoặc dự án cụ thể áp dụng {skills[0]}.", f"Chỉ đề cập kiến thức hoặc đang học {skills[0]}, chưa có công việc thực hành."),
+            (f"Thực hành {skills[1]}", "skills", "required", f"Có công việc hoặc dự án cụ thể áp dụng {skills[1]}.", f"Chỉ đề cập kiến thức hoặc đang học {skills[1]}, chưa có công việc thực hành."),
+            ("Ít nhất hai năm kinh nghiệm liên quan", "experience", "required", "CV ghi rõ ít nhất hai năm làm việc liên quan đến vị trí; không cộng chồng thời gian.", "Có kinh nghiệm liên quan dưới hai năm hoặc có công việc liên quan nhưng chưa rõ thời gian."),
+            ("Dự án hoặc thành tích liên quan", "projects", "preferred", "Có công việc/dự án liên quan với kết quả cụ thể hoặc số liệu được ghi rõ.", "Có mô tả dự án hoặc công việc liên quan nhưng chưa có kết quả cụ thể."),
         ]):
             rubric.append({"id": f"R{index + 1}", "text": text, "category": category,
-                           "importance": "preferred" if category == "projects" else "required",
-                           "weight": weight, "full": full, "partial": partial})
-        snapshot = {**job["snapshot"], "rubric": rubric, "rubricConfirmed": False, "scoringVersion": SCORING_VERSION}
+                           "importance": importance, "full": full, "partial": partial})
+        snapshot = {**job["snapshot"], "rubric": rubric, "criteria": rubric, "criteriaSource": "recruiter_confirmed",
+                    "rubricConfirmed": False, "screeningVersion": SCREENING_VERSION}
         for index, cv in enumerate(job["cvs"]):
             case_id = f"{job['id']}-{cv['id']}"
             cases.append({"id": case_id, "job": job["id"], "split": "test" if index in (1, 3) else "dev",
@@ -79,14 +80,16 @@ def read_pack(path, require_confirmed=False):
         if row["split"] not in ("dev", "test") or not 30 <= len(row["cvText"]) <= 30000:
             raise ValueError("Invalid split or CV length")
         snapshot = row["snapshot"]
-        if snapshot.get("scoringVersion") != SCORING_VERSION:
-            raise ValueError("Unsupported scoring version in benchmark manifest")
+        if snapshot.get("screeningVersion") != SCREENING_VERSION:
+            raise ValueError("Unsupported screening version in benchmark manifest")
         if require_confirmed and snapshot.get("rubricConfirmed") is not True:
             raise ValueError("Review and explicitly confirm benchmark rubric before running AI or scoring")
+        criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
         JobInput.model_validate({"title": snapshot["title"], "category": "Benchmark", "location": "Benchmark",
-            "salary": "Benchmark", **{key: snapshot[key] for key in ("description", "requirements", "weights", "rubric")}, "rubricConfirmed": True})
-        if not snapshot["rubric"]:
-            raise ValueError("Requirement benchmark needs a confirmed rubric")
+            "salary": "Benchmark", "description": snapshot["description"], "requirements": snapshot["requirements"],
+            "rubric": criteria, "rubricConfirmed": True})
+        if not criteria:
+            raise ValueError("Requirement benchmark needs confirmed criteria")
     return cases
 
 
@@ -125,7 +128,7 @@ def agreement(cases, left, right):
 
 
 def fingerprint(case, identity):
-    return hashlib.sha256(json.dumps([case, identity, PROMPT_VERSION, SCORING_VERSION], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([case, identity, PROMPT_VERSION, SCREENING_VERSION], sort_keys=True).encode()).hexdigest()
 
 
 async def run(cases, output, split):
@@ -146,10 +149,13 @@ async def run(cases, output, split):
             cached = next((row for row in previous["records"] if row.get("cacheKey") == key and row.get("result")), None)
             row = {"caseId": case["id"], "cacheKey": key, "cached": False}
             text = redact_contacts(case["cvText"])
+            criteria = case["snapshot"].get("criteria") or case["snapshot"].get("rubric") or []
             if cached:
                 try:
                     result = validate_evidence(AIResult.model_validate(cached["result"]), text, case["snapshot"])
-                    row.update(result=result.model_dump(), score=weighted_score(result, case["snapshot"]["weights"], case["snapshot"]["rubric"]), cached=True)
+                    screening = evaluate_screening(result.requirementMatches, criteria)
+                    row.update(result=result.model_dump(), recommendation=screening["recommendation"],
+                               screeningSummary=screening["summary"], cached=True)
                 except ValueError:
                     cached = None
             if not cached:
@@ -163,14 +169,16 @@ async def run(cases, output, split):
                         called = True
                         async with asyncio.timeout(settings.ai_timeout):
                             result = validate_evidence(await analyzer.analyze(text, case["snapshot"], settings.analysis_model), text, case["snapshot"])
-                        row.update(result=result.model_dump(), score=weighted_score(result, case["snapshot"]["weights"], case["snapshot"]["rubric"]))
+                        screening = evaluate_screening(result.requirementMatches, criteria)
+                        row.update(result=result.model_dump(), recommendation=screening["recommendation"],
+                                   screeningSummary=screening["summary"])
                     except Exception as error:
                         # Stop at first failure: inspect it before consuming more of the shared quota.
                         blocked = safe_error(error)
                         row.update(error=blocked)
             records.append(row)
             dump(output, {"providerIdentity": settings.analysis_model, "promptVersion": PROMPT_VERSION,
-                          "scoringVersion": SCORING_VERSION, "updatedAt": datetime.now(timezone.utc).isoformat(),
+                          "screeningVersion": SCREENING_VERSION, "updatedAt": datetime.now(timezone.utc).isoformat(),
                           "records": records})
     finally:
         engine.dispose()
@@ -185,21 +193,24 @@ def report(cases, labels, predictions, split):
     if len({row["caseId"] for row in records}) != len(records):
         raise ValueError("Duplicate prediction case")
     by_id = {row["caseId"]: row for row in records}
-    expected = sum(len(case["snapshot"]["rubric"]) for case in selected)
-    confusion, mismatches, errors = Counter(), [], []
-    compared, labelled, predicted, correct = 0, 0, 0, 0
+    expected = sum(len(case["snapshot"].get("criteria") or case["snapshot"]["rubric"]) for case in selected)
+    confusion, rec_confusion, mismatches = Counter(), Counter(), []
+    compared, labelled, predicted, correct, rec_compared, rec_correct = 0, 0, 0, 0, 0, 0
     for case in selected:
-        reference = [labels[(case["id"], req["id"])]["status"] for req in case["snapshot"]["rubric"]]
+        criteria = case["snapshot"].get("criteria") or case["snapshot"]["rubric"]
+        reference = [labels[(case["id"], req["id"])]["status"] for req in criteria]
         labelled += sum(bool(status) for status in reference)
         row = by_id.get(case["id"])
         if not row or not row.get("result"):
             continue
-        if row.get("cacheKey") != fingerprint(case, predictions.get("providerIdentity")) or predictions.get("promptVersion") != PROMPT_VERSION or predictions.get("scoringVersion") != SCORING_VERSION:
-            raise ValueError("Predictions do not match the current dataset, prompt or scoring version")
+        if (row.get("cacheKey") != fingerprint(case, predictions.get("providerIdentity"))
+                or predictions.get("promptVersion") != PROMPT_VERSION
+                or predictions.get("screeningVersion") != SCREENING_VERSION):
+            raise ValueError("Predictions do not match the current dataset, prompt or screening version")
         result = validate_evidence(AIResult.model_validate(row["result"]), redact_contacts(case["cvText"]), case["snapshot"])
-        predicted += len(case["snapshot"]["rubric"])
+        predicted += len(criteria)
         matches = {match.requirementId: match.status for match in result.requirementMatches}
-        for req, gold in zip(case["snapshot"]["rubric"], reference):
+        for req, gold in zip(criteria, reference):
             if not gold:
                 continue
             guess = matches[req["id"]]
@@ -209,9 +220,12 @@ def report(cases, labels, predictions, split):
             if gold != guess:
                 mismatches.append({"caseId": case["id"], "requirementId": req["id"], "requirement": req["text"], "human": gold, "ai": guess})
         if all(reference):
-            human = sum(STATUS_POINTS[status] * req["weight"] / 100 for status, req in zip(reference, case["snapshot"]["rubric"]))
-            ai = weighted_score(result, case["snapshot"]["weights"], case["snapshot"]["rubric"])
-            errors.append(abs(human - ai))
+            human_matches = [{"requirementId": req["id"], "status": status} for req, status in zip(criteria, reference)]
+            human_rec = evaluate_screening(human_matches, criteria)["recommendation"]
+            ai_rec = evaluate_screening(result.requirementMatches, criteria)["recommendation"]
+            rec_compared += 1
+            rec_correct += human_rec == ai_rec
+            rec_confusion[(human_rec, ai_rec)] += 1
     per_class = {}
     for status in STATUS_POINTS:
         tp = confusion[(status, status)]
@@ -223,12 +237,110 @@ def report(cases, labels, predictions, split):
     return {"split": split, "cases": len(selected), "expectedLabels": expected, "labelled": labelled,
             "predicted": predicted, "compared": compared, "coverage": compared / expected,
             "accuracyOnCompared": correct / compared if compared else None,
-            "meanAbsoluteScoreError": sum(errors) / len(errors) if errors else None,
-            "scoreComparedCases": len(errors), "perClass": per_class,
+            "recommendationAccuracy": rec_correct / rec_compared if rec_compared else None,
+            "recommendationComparedCases": rec_compared,
+            "recommendationConfusion": [{"human": a, "ai": b, "count": n} for (a, b), n in sorted(rec_confusion.items())],
+            "perClass": per_class,
             "macroF1OnSupportedClasses": (sum(row["f1"] for row in per_class.values() if row["support"]) / sum(bool(row["support"]) for row in per_class.values())) if compared else None,
             "confusion": [{"human": a, "ai": b, "count": n} for (a, b), n in sorted(confusion.items())],
             "mismatches": mismatches, "complete": compared == expected,
             "warning": "No overall quality claim without independent human labels, sufficient coverage and representative held-out data. Exact quote checks do not verify semantic correctness."}
+
+
+def stability_metrics(case_runs):
+    cases_summary = []
+    rec_rates, req_rates = [], []
+    perfectly_stable = 0
+    evaluated = 0
+    for entry in case_runs:
+        runs = [run for run in entry.get("runs", []) if run.get("recommendation") is not None]
+        criteria_ids = entry.get("criteriaIds", [])
+        recommendations = [run["recommendation"] for run in runs]
+        item = {"caseId": entry["caseId"], "completedRuns": len(runs), "recommendations": recommendations}
+        if len(runs) >= 2:
+            evaluated += 1
+            rec_same = len(set(recommendations)) == 1
+            item["recommendationExactAgreement"] = 1.0 if rec_same else 0.0
+            rec_rates.append(item["recommendationExactAgreement"])
+            unstable = []
+            exact_same = 0
+            for req_id in criteria_ids:
+                statuses = [run.get("statuses", {}).get(req_id) for run in runs]
+                if len(set(statuses)) == 1:
+                    exact_same += 1
+                else:
+                    unstable.append({"requirementId": req_id, "statuses": statuses})
+            req_rate = round(exact_same / len(criteria_ids), 4) if criteria_ids else 1.0
+            item["requirementExactAgreement"] = req_rate
+            item["unstableRequirements"] = unstable
+            req_rates.append(req_rate)
+            if rec_same and not unstable:
+                perfectly_stable += 1
+        cases_summary.append(item)
+
+    return {
+        "casesEvaluated": evaluated,
+        "perfectlyStableCases": perfectly_stable,
+        "recommendationExactAgreementRate": round(sum(rec_rates) / len(rec_rates), 4) if rec_rates else None,
+        "requirementExactAgreementRate": round(sum(req_rates) / len(req_rates), 4) if req_rates else None,
+        "cases": cases_summary,
+    }
+
+
+async def measure_stability(cases, output, split, runs=3, limit=3):
+    if not (2 <= runs <= 5):
+        raise ValueError("Stability runs must be between 2 and 5")
+    if limit < 1:
+        raise ValueError("Stability limit must be at least 1")
+    selected = [case for case in cases if split == "all" or case["split"] == split][:limit]
+    if not selected:
+        raise ValueError("Selected split is empty")
+    settings = Settings()
+    settings.validate()
+    if not settings.ai_configured:
+        raise ValueError("Provider is not configured")
+    output = Path(output)
+    case_runs, blocked, called = [], None, False
+    engine, sessions = make_database(settings.database_url)
+    analyzer = make_analyzer(settings, lambda: reserve_ai_request(sessions, settings))
+    try:
+        for case in selected:
+            criteria = case["snapshot"].get("criteria") or case["snapshot"].get("rubric") or []
+            criteria_ids = [req["id"] for req in criteria]
+            entry = {"caseId": case["id"], "criteriaIds": criteria_ids, "runs": []}
+            text = redact_contacts(case["cvText"])
+            for run_index in range(runs):
+                if blocked:
+                    entry["runs"].append({"run": run_index + 1, "recommendation": None, "error": blocked, "skipped": True})
+                    continue
+                try:
+                    if called:
+                        await asyncio.sleep(settings.ai_interval)
+                    reserve_ai_request(sessions, settings)
+                    called = True
+                    async with asyncio.timeout(settings.ai_timeout):
+                        result = validate_evidence(await analyzer.analyze(text, case["snapshot"], settings.analysis_model), text, case["snapshot"])
+                    screening = evaluate_screening(result.requirementMatches, criteria)
+                    statuses = {m.requirementId: m.status for m in result.requirementMatches}
+                    entry["runs"].append({"run": run_index + 1, "recommendation": screening["recommendation"], "statuses": statuses})
+                except Exception as error:
+                    blocked = safe_error(error)
+                    entry["runs"].append({"run": run_index + 1, "recommendation": None, "error": blocked})
+            case_runs.append(entry)
+            metrics = stability_metrics(case_runs)
+            dump(output, {
+                "providerIdentity": settings.analysis_model,
+                "promptVersion": PROMPT_VERSION,
+                "screeningVersion": SCREENING_VERSION,
+                "temperature": settings.ai_temperature,
+                "runsRequested": runs,
+                "updatedAt": datetime.now(timezone.utc).isoformat(),
+                "cases": case_runs,
+                "metrics": metrics,
+            })
+    finally:
+        engine.dispose()
+    print(f"Saved stability results for {len(case_runs)} cases ({runs} runs each) to {output}.")
 
 
 def main():
@@ -239,7 +351,7 @@ def main():
     confirm_parser = sub.add_parser("confirm")
     confirm_parser.add_argument("--manifest", type=Path, required=True)
     confirm_parser.add_argument("--reviewer", required=True, help="Human who reviewed the rubric before annotation")
-    for command in ("compare", "run", "report"):
+    for command in ("compare", "run", "report", "stability"):
         child = sub.add_parser(command)
         child.add_argument("--manifest", type=Path, required=True)
         child.add_argument("--output", type=Path, required=True)
@@ -247,10 +359,13 @@ def main():
             child.add_argument("--reviewer-a", type=Path, required=True)
             child.add_argument("--reviewer-b", type=Path, required=True)
         else:
-            child.add_argument("--split", choices=["dev", "test", "all"], default="dev" if command == "run" else "test")
+            child.add_argument("--split", choices=["dev", "test", "all"], default="dev" if command in ("run", "stability") else "test")
         if command == "report":
             child.add_argument("--labels", type=Path, required=True)
             child.add_argument("--predictions", type=Path, required=True)
+        if command == "stability":
+            child.add_argument("--runs", type=int, default=3)
+            child.add_argument("--limit", type=int, default=3)
     args = parser.parse_args()
     try:
         if args.command == "prepare":
@@ -272,6 +387,8 @@ def main():
             raise ValueError("Output cannot overwrite input data or human labels")
         if args.command == "run":
             asyncio.run(run(cases, args.output, args.split))
+        elif args.command == "stability":
+            asyncio.run(measure_stability(cases, args.output, args.split, args.runs, args.limit))
         elif args.command == "compare":
             if args.reviewer_a.resolve() == args.reviewer_b.resolve():
                 raise ValueError("Use two independently annotated files")

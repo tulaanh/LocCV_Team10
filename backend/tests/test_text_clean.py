@@ -1,0 +1,162 @@
+import io
+from contextlib import contextmanager
+
+import pytest
+from reportlab.pdfgen import canvas
+
+from backend.ai import redact_contacts, validate_evidence
+from backend.pdf_text import read_pdf
+from backend.schemas import AIResult
+from backend.text_clean import clean_extracted_text, text_quality_issues
+
+
+def test_clean_extracted_text_normalizes_pua_bullets_and_spaces():
+    raw = (
+        "KINH NGHIỆM\u00a0LÀM VIỆC\u200b\r\n"
+        "\uf0b7 Dẫn dắt & Phát triển Đội ngũ (Team Lead):\r\n"
+        "o Quản lý trực tiếp nhóm gồm 3 Data Engineers (2 Mid-level, 1\r\n"
+        "Fresher); phân chia công việc theo sprint 2 tuần, thiết lập quy chuẩn\r\n"
+        "git-flow, testing và code review.\r\n"
+        "• Triển khai hệ thống\u2002on-premise và output pipeline.\r\n"
+        "o output logs được lưu trữ trên MinIO.\r\n"
+    )
+    cleaned = clean_extracted_text(raw)
+    assert "\uf0b7" not in cleaned
+    assert "\u200b" not in cleaned
+    assert "\u00a0" not in cleaned
+    assert "- Dẫn dắt & Phát triển Đội ngũ (Team Lead):" in cleaned
+    assert "- Quản lý trực tiếp nhóm gồm 3 Data Engineers (2 Mid-level, 1 Fresher); phân chia công việc theo sprint 2 tuần, thiết lập quy chuẩn git-flow, testing và code review." in cleaned
+    assert "- Triển khai hệ thống on-premise và output pipeline." in cleaned
+    # Normal lowercase words starting with "o " must NOT be turned into bullets.
+    assert "o output logs được lưu trữ trên MinIO." in cleaned
+
+
+def test_clean_extracted_text_preserves_short_headings_and_lists():
+    raw = (
+        "NGUYỄN VĂN A\n"
+        "Senior Data Engineer\n"
+        "Hà Nội\n"
+        "- Python, PySpark, SQL\n"
+        "- Docker, Kubernetes\n"
+    )
+    cleaned = clean_extracted_text(raw)
+    assert cleaned.splitlines() == [
+        "NGUYỄN VĂN A",
+        "Senior Data Engineer",
+        "Hà Nội",
+        "- Python, PySpark, SQL",
+        "- Docker, Kubernetes",
+    ]
+
+
+def _make_result(evidence: list[str]) -> AIResult:
+    return AIResult(
+        extractedSkills=["Python"],
+        requirementMatches=[
+            {
+                "requirementId": "SKL-7",
+                "evidence": evidence,
+                "missing": [],
+                "explanation": "Ứng viên có kinh nghiệm Team Lead và Code Review.",
+                "status": "met",
+            }
+        ],
+        strengths=["Kinh nghiệm Team Lead."],
+        concerns=[],
+        interviewQuestions=[],
+        summary="Ứng viên có kinh nghiệm Team Lead.",
+    )
+
+
+def test_validate_evidence_handles_real_skl7_bullet_and_punctuation_variants():
+    raw_cv = (
+        "Team Lead | 06/2024 – Hiện tại\n"
+        "\uf0b7 Dẫn dắt & Phát triển Đội ngũ (Team Lead):\n"
+        "o Quản lý trực tiếp nhóm gồm 3 Data Engineers (2 Mid-level, 1\n"
+        "Fresher); phân chia công việc theo sprint 2 tuần, thiết lập quy chuẩn\n"
+        "git-flow, testing và code review.\n"
+    )
+    cleaned_cv = redact_contacts(raw_cv)
+    snapshot = {"criteria": [{"id": "SKL-7", "importance": "preferred"}]}
+
+    # Exact case that previously failed due to "o " sub-bullet and line break.
+    ai_quote = (
+        "Dẫn dắt & Phát triển Đội ngũ (Team Lead): Quản lý trực tiếp nhóm gồm 3 "
+        "Data Engineers (2 Mid-level, 1 Fresher); phân chia công việc theo sprint "
+        "2 tuần, thiết lập quy chuẩn git-flow, testing và code review."
+    )
+    validated = validate_evidence(_make_result([ai_quote]), cleaned_cv, snapshot)
+    assert validated.requirementMatches[0].status == "met"
+
+    # Typographic dash and trailing punctuation differences also pass.
+    dash_quote = "Team Lead | 06/2024 - Hiện tại."
+    validated = validate_evidence(_make_result([dash_quote]), cleaned_cv, snapshot)
+    assert validated.requirementMatches[0].status == "met"
+
+
+def test_validate_evidence_still_rejects_fabricated_or_altered_quotes():
+    cleaned_cv = redact_contacts(
+        "- Quản lý trực tiếp nhóm gồm 3 Data Engineers trong 2 năm.\n"
+    )
+    snapshot = {"criteria": [{"id": "SKL-7", "importance": "preferred"}]}
+
+    with pytest.raises(ValueError, match="Unsupported requirement evidence"):
+        validate_evidence(
+            _make_result(["Quản lý trực tiếp nhóm gồm 5 Data Engineers trong 2 năm."]),
+            cleaned_cv,
+            snapshot,
+        )
+
+    with pytest.raises(ValueError, match="Unsupported requirement evidence"):
+        validate_evidence(
+            _make_result(["Thiết kế hệ thống React và TypeScript."]),
+            cleaned_cv,
+            snapshot,
+        )
+
+
+def test_read_pdf_uses_pypdfium2_when_pypdf_has_garbled_characters(monkeypatch):
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawString(30, 700, "Placeholder PDF page with enough characters to parse cleanly.")
+    pdf.save()
+    pdf_bytes = buf.getvalue()
+
+    garbled_page = "\ufffd\ufffd\ufffd Kinh nghiệm làm việc với Python và SQL tại công ty ABC."
+    clean_page = "Kinh nghiệm làm việc với Python và SQL tại công ty ABC."
+    assert text_quality_issues(garbled_page) >= 3
+    assert text_quality_issues(clean_page) == 0
+
+    class FakePage:
+        def extract_text(self):
+            return garbled_page
+
+    class FakeReader:
+        is_encrypted = False
+        pages = [FakePage()]
+
+    class FakeTextPage:
+        def count_chars(self):
+            return len(clean_page)
+
+        def get_text_range(self):
+            return clean_page
+
+        def close(self):
+            pass
+
+    class FakePdfiumPage:
+        def get_textpage(self):
+            return FakeTextPage()
+
+        def close(self):
+            pass
+
+    @contextmanager
+    def fake_pdf_document(_content):
+        yield [FakePdfiumPage()]
+
+    monkeypatch.setattr("pypdf.PdfReader", lambda _stream: FakeReader())
+    monkeypatch.setattr("pypdfium2.PdfDocument", fake_pdf_document)
+
+    assert read_pdf(pdf_bytes) == clean_page

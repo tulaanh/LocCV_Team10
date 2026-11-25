@@ -13,6 +13,7 @@ from ..database import get_db
 from ..files import make_text_cv, store_upload
 from ..models import AIUsage, Analysis, Application, CV, now
 from ..presenters import analysis_data, application_data, paginate, paginate_applications
+from ..rubric import RECOMMENDATION_LABELS, RECOMMENDATIONS, evaluate_screening
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
 from .jobs import owned_job, require_job
 
@@ -34,7 +35,7 @@ def enqueue(db, application, job, settings):
     if not application.ai_consent:
         return None
     cv = db.get(CV, application.cv_id)
-    key = cache_key(cv, job, settings.analysis_model)
+    key = cache_key(cv, job, settings.analysis_model, settings.ai_temperature, settings.ai_consensus_runs)
     task = db.scalar(select(Analysis).where(Analysis.application_id == application.id, Analysis.cache_key == key))
     if task:
         if task.status == "failed":
@@ -44,7 +45,7 @@ def enqueue(db, application, job, settings):
                     model=settings.analysis_model, prompt_version=PROMPT_VERSION, snapshot=job_snapshot(job))
     cached = db.scalar(select(Analysis).where(Analysis.cache_key == key, Analysis.status == "completed").limit(1))
     if cached:
-        task.status, task.score, task.result = "completed", cached.score, cached.result
+        task.status, task.score, task.recommendation, task.result = "completed", cached.score, cached.recommendation, cached.result
     db.add(task)
     return task
 
@@ -182,12 +183,15 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
                Analysis.model == request.app.state.settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION]
     grouped = dict(db.execute(select(Analysis.status, func.count()).where(*filters).group_by(Analysis.status)).all())
     counts = {status: grouped.get(status, 0) for status in ("pending", "running", "completed", "failed")}
+    rec_grouped = dict(db.execute(select(Analysis.recommendation, func.count()).where(*filters, Analysis.status == "completed").group_by(Analysis.recommendation)).all())
+    recommendation_counts = {rec: rec_grouped.get(rec, 0) for rec in RECOMMENDATIONS}
     start = (page - 1) * pageSize
     tasks = db.scalars(select(Analysis).where(*filters).order_by(case((Analysis.status == "completed", 0), else_=1),
         Analysis.score.desc().nullslast(), Analysis.created_at, Analysis.id).offset(start).limit(pageSize)).all()
     names = dict(db.execute(select(Application.id, Application.candidate_name).where(Application.id.in_([task.application_id for task in tasks]))).all()) if tasks else {}
     return {"items": [analysis_data(task, job.revision, names.get(task.application_id), include_debug=True) for task in tasks],
-            "total": sum(counts.values()), "page": page, "pageSize": pageSize, "counts": counts, "revision": job.revision}
+            "total": sum(counts.values()), "page": page, "pageSize": pageSize, "counts": counts,
+            "recommendationCounts": recommendation_counts, "revision": job.revision}
 
 
 def csv_safe(value):
@@ -200,9 +204,21 @@ def export_results(job_id: str, request: Request, user=Depends(recruiter), db=De
     job = owned_job(db, job_id, user)
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Hồ sơ", "Nguồn", "Trạng thái", "Điểm", "Nhận xét", "Phiên bản yêu cầu", "Model"])
+    writer.writerow(["Hồ sơ", "Nguồn", "Trạng thái AI", "Đề xuất sàng lọc", "Yêu cầu bắt buộc", "Yêu cầu ưu tiên", "Nhận xét HR", "Phiên bản yêu cầu", "Model"])
     for task in ranked_tasks(db, job, request.app.state.settings):
         application = db.get(Application, task.application_id)
+        rec_label = RECOMMENDATION_LABELS.get(task.recommendation, "") if task.status == "completed" else ""
+        req_ratio, pref_ratio = "", ""
+        criteria = (task.snapshot or {}).get("criteria") or (task.snapshot or {}).get("rubric") or []
+        if task.status == "completed" and task.result and criteria and task.result.get("requirementMatches"):
+            try:
+                summary = evaluate_screening(task.result["requirementMatches"], criteria)["summary"]
+                req = summary["required"]
+                pref = summary["preferred"]
+                req_ratio = f"{req['met']}/{req['total']} đạt" if req["total"] else "—"
+                pref_ratio = f"{pref['met']}/{pref['total']} đạt" if pref["total"] else "—"
+            except ValueError:
+                pass
         writer.writerow([csv_safe(value) for value in [application.candidate_name, application.source, task.status,
-                         task.score if task.score is not None else "", (task.result or {}).get("summary", task.error or ""), task.revision, task.model]])
+                         rec_label, req_ratio, pref_ratio, (task.result or {}).get("summary", task.error or ""), task.revision, task.model]])
     return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="loccv-results.csv"'})

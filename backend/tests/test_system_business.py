@@ -28,5 +28,5 @@ def test_status_is_persisted_visible_to_candidate_and_never_changes_ai_result(cl
         candidate = client.get("/api/me/applications", headers=headers()).json()["items"][0]
         assert candidate["status"] == status
     after = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
-    assert before["id"] == after["id"] and before["score"] == after["score"] and before["result"] == after["result"]
+    assert before["id"] == after["id"] and before["recommendation"] == after["recommendation"] and before["result"] == after["result"]
     assert client.patch(endpoint, headers=headers("recruiter"), json={"status": "hired"}).status_code == 422

@@ -2,6 +2,7 @@ from datetime import timezone
 
 from .ai import PROMPT_VERSION
 from .models import Analysis, Application, CV, Company, Job
+from .rubric import derive_criteria, evaluate_screening
 from sqlalchemy import select
 from sqlalchemy import func
 from sqlalchemy.orm import load_only, defer
@@ -25,6 +26,7 @@ def company_data(company):
 
 def job_data(job, db, company=None):
     company = company or db.get(Company, job.company_id)
+    criteria, criteria_source = derive_criteria(job)
     return {
         "id": job.id, "title": job.title, "company": company.name,
         "companyInfo": company.info, "category": job.category, "location": job.location,
@@ -35,6 +37,7 @@ def job_data(job, db, company=None):
         "workingHours": job.working_hours, "weights": job.weights, "revision": job.revision,
         "isOpen": job.is_open, "createdAt": timestamp(job.created_at),
         "rubric": job.rubric, "rubricConfirmed": job.rubric_confirmed,
+        "criteria": criteria, "criteriaSource": criteria_source,
     }
 
 
@@ -43,16 +46,32 @@ def cv_data(cv):
 
 
 def analysis_data(analysis, revision, candidate_name=None, include_debug=False, current_model=None):
+    snapshot = analysis.snapshot or {}
+    criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
+    criteria_source = snapshot.get("criteriaSource") or ("recruiter_confirmed" if snapshot.get("rubric") else "auto_from_jd")
+    screening_summary = None
+    recommendation = analysis.recommendation
+    if analysis.status == "completed" and analysis.result and criteria and analysis.result.get("requirementMatches"):
+        try:
+            evaluated = evaluate_screening(analysis.result["requirementMatches"], criteria)
+            recommendation = recommendation or evaluated["recommendation"]
+            screening_summary = evaluated["summary"]
+        except ValueError:
+            screening_summary = None
     return {
         "id": analysis.id, "applicationId": analysis.application_id, "candidateName": candidate_name, "status": analysis.status,
         "revision": analysis.revision, "stale": (analysis.revision != revision or analysis.prompt_version != PROMPT_VERSION
                                                  or (current_model is not None and analysis.model != current_model)),
-        "score": analysis.score, "result": analysis.result, "error": analysis.error,
+        "recommendation": recommendation,
+        "screeningSummary": screening_summary,
+        "result": analysis.result, "error": analysis.error,
         **({"debugOutput": analysis.debug_output} if include_debug else {}),
         "model": analysis.model.split(":", 2)[-1] if analysis.model.startswith("nine_router:") else analysis.model,
         "provider": "nine_router" if analysis.model.startswith("nine_router:") else "gemini",
         "promptVersion": analysis.prompt_version,
-        "rubric": analysis.snapshot.get("rubric", []),
+        "rubric": snapshot.get("rubric") or (criteria if criteria_source == "recruiter_confirmed" else []),
+        "criteria": criteria,
+        "criteriaSource": criteria_source,
         "updatedAt": timestamp(analysis.updated_at),
     }
 

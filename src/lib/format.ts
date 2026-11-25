@@ -1,4 +1,15 @@
-import type { ApplicationStatus } from "../types";
+import type { ApplicationStatus, ScreeningRecommendation } from "../types";
+
+export const recommendationLabels: Record<ScreeningRecommendation, string> = {
+  interview: "Đề xuất phỏng vấn",
+  clarify: "Cân nhắc · Cần làm rõ",
+  hold: "Chưa phù hợp hiện tại",
+};
+export const recommendationDescriptions: Record<ScreeningRecommendation, string> = {
+  interview: "CV có bằng chứng đáp ứng đầy đủ các tiêu chí bắt buộc của vị trí.",
+  clarify: "CV đáp ứng một phần yêu cầu; nên trao đổi ngắn để xác minh các mục chưa rõ.",
+  hold: "Thiếu nhiều tiêu chí bắt buộc hoặc có thông tin trái yêu cầu.",
+};
 
 export const statuses: Record<ApplicationStatus, string> = {
   received: "Mới nhận",

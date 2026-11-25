@@ -24,10 +24,10 @@ def test_redaction_keeps_experience_and_hides_contacts():
     assert value.count("[điện thoại]") == 2
 
 
-@pytest.mark.parametrize("score", [True, "85", float("nan"), float("inf")])
-def test_ai_rejects_coerced_or_nonfinite_scores(score):
+@pytest.mark.parametrize("status", [True, 100, "passed", None])
+def test_ai_rejects_invalid_requirement_status(status):
     payload = result_data().model_dump()
-    payload["skills"]["score"] = score
+    payload["requirementMatches"][0]["status"] = status
     with pytest.raises(ValidationError):
         AIResult.model_validate(payload)
 
@@ -36,11 +36,11 @@ def test_ai_rejects_coerced_or_nonfinite_scores(score):
 def test_ai_rejects_unexpected_and_unbounded_text(change):
     payload = result_data().model_dump()
     if change == "extra":
-        payload["skills"]["hire"] = True
+        payload["requirementMatches"][0]["hire"] = True
     elif change == "empty_summary":
         payload["summary"] = "   "
     elif change == "empty_evidence":
-        payload["skills"]["evidence"] = ["   "]
+        payload["requirementMatches"][0]["evidence"] = ["   "]
     else:
         payload["extractedSkills"] = ["x" * 121]
     with pytest.raises(ValidationError):

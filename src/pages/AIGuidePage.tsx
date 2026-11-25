@@ -1,20 +1,153 @@
 export function AIGuidePage() {
-  return <main className="workspace container ai-guide">
-    <header className="guide-hero"><span className="section-kicker">HIỂU CÁCH HỒ SƠ ĐƯỢC ĐÁNH GIÁ</span><h1>AI có căn cứ.<br /><em>Quyết định có con người.</em></h1><p>Mỗi điểm số cần đi cùng bằng chứng. Hiểu điều AI có thể làm, cách đọc kết quả và khi nào cần kiểm tra lại.</p><a className="secondary" href="#/">Khám phá việc làm ↗</a></header>
-    <section className="guide-process"><div><span className="section-kicker">TỪ YÊU CẦU ĐẾN BẰNG CHỨNG</span><h2>Tiêu chí rõ ràng,<br />đánh giá có cơ sở.</h2><p>Rubric là bộ tiêu chí chấm: mỗi yêu cầu JD có trọng số và quy tắc đáp ứng được nhà tuyển dụng xác nhận trước khi phân tích.</p><p>Bạn vẫn có thể ứng tuyển mà không đồng ý AI; hồ sơ được xem xét thủ công.</p></div><ol>
-      <li><span>01</span><div><h3>Nhà tuyển dụng xác nhận rubric</h3><p>Tách từng yêu cầu, chọn mức bắt buộc/ưu tiên, định nghĩa đầy đủ/một phần và đặt trọng số tổng 100%.</p></div></li>
-      <li><span>02</span><div><h3>Đọc nội dung CV</h3><p>Trích xuất PDF, DOCX hoặc văn bản nhập. PDF ảnh có thể dùng OCR; chữ mờ, dấu tiếng Việt và số năm cần được đối chiếu với file gốc.</p></div></li>
-      <li><span>03</span><div><h3>Đối chiếu từng yêu cầu</h3><p>AI trả trạng thái đáp ứng, trích dẫn và thông tin cần xác minh cho mỗi mục. Hệ thống kiểm tra đủ yêu cầu và trích dẫn có trong CV.</p></div></li>
-      <li><span>04</span><div><h3>Tính điểm và con người kiểm chứng</h3><p>Backend tính tổng theo trọng số rubric. Nhà tuyển dụng đọc lại bằng chứng, lưu đối chiếu và tự quyết định trạng thái ứng tuyển.</p></div></li>
-    </ol></section>
-    <section className="guide-explainer"><div><span className="section-kicker">ĐỌC ĐIỂM ĐÚNG CÁCH</span><h2>80 điểm không có nghĩa<br />80% khả năng được tuyển.</h2><p>Với rubric, đáp ứng = 100, một phần = 50, chưa có bằng chứng hoặc trái yêu cầu = 0. Điểm tổng là tổng điểm từng mục nhân trọng số; không nhân thêm điểm ba nhóm.</p><p>Chưa có bằng chứng không đồng nghĩa thiếu năng lực. Yêu cầu bắt buộc chưa đáp ứng cần được xác minh, không tự động loại hồ sơ.</p></div><div className="example-calculation"><span>VÍ DỤ RUBRIC · KHÔNG PHẢI KẾT QUẢ THỰC</span><dl><div><dt>React · đáp ứng</dt><dd>100 × 40% = 40</dd></div><div><dt>TypeScript · một phần</dt><dd>50 × 20% = 10</dd></div><div><dt>Hai năm · chưa có bằng chứng</dt><dd>0 × 25% = 0</dd></div><div><dt>Dự án · đáp ứng</dt><dd>100 × 15% = 15</dd></div><div><dt>Điểm tổng</dt><dd>65 / 100</dd></div></dl></div></section>
-    <section className="guide-faq"><span className="section-kicker">NHỮNG ĐIỀU CẦN BIẾT</span><h2>Kiểm chứng, không phỏng đoán</h2>
-      <details><summary>Tin có rubric chấm điểm theo cách nào?</summary><p>Nhà tuyển dụng xác nhận từng yêu cầu, trọng số tổng 100% và quy tắc đầy đủ/một phần. AI đối chiếu từng yêu cầu với CV; backend quy đổi đáp ứng thành 100, một phần thành 50, chưa có bằng chứng hoặc trái yêu cầu thành 0 rồi tính tổng theo trọng số từng yêu cầu. Điểm ba nhóm chỉ để tham khảo, không được nhân thêm vào tổng. Tin cũ chưa có rubric vẫn dùng ba nhóm kỹ năng, kinh nghiệm và dự án theo trọng số của tin. Hệ thống không tự loại ứng viên khi thiếu một yêu cầu bắt buộc.</p></details>
-      <details open><summary>Kiểm tra một đánh giá AI ở đâu?</summary><p>Nhà tuyển dụng mở Quản lý tuyển dụng → Xem giải thích → Đối chiếu trước khi quyết định. Mở văn bản CV và yêu cầu, đối chiếu từng trích dẫn, chấm điểm độc lập theo cùng trọng số rồi lưu cơ sở nhận xét. Chọn đồng ý, không đồng ý hoặc cần xác minh thêm về đánh giá AI. Khi chưa đủ thông tin, bạn có thể lưu mà chưa chấm điểm; dashboard chỉ tính độ lệch trên phản hồi có điểm.</p></details>
-      <details><summary>Trích dẫn có trong CV nghĩa là AI đã đúng?</summary><p>Chưa. Hệ thống xác minh trích dẫn xuất hiện trong văn bản, nhưng người kiểm tra vẫn phải xem trích dẫn có liên quan, có bị phủ định hoặc bị hiểu sai hay không. CV tự khai cũng chưa chứng minh kinh nghiệm là có thật.</p></details>
-      <details><summary>Thông tin thiếu có nghĩa ứng viên không có kỹ năng?</summary><p>Không. “Thông tin thiếu” nghĩa là CV chưa cung cấp đủ bằng chứng. Hãy xác minh bằng phỏng vấn, bài thực hành hoặc tài liệu bổ sung phù hợp.</p></details>
-      <details><summary>Dữ liệu CV được xử lý thế nào?</summary><p>File gốc được lưu riêng tư. Khi bạn cho phép AI, hệ thống che email, số điện thoại trong văn bản trước khi gửi tới dịch vụ AI được cấu hình. Việc này không ẩn danh hoàn toàn. <a href="#/privacy">Xem điều khoản dữ liệu.</a></p></details>
-      <details><summary>Công cụ đối chiếu kỹ năng trên trang tìm việc có dùng AI không?</summary><p>Không. Công cụ đó chuẩn hóa tên kỹ năng và đối chiếu từ khóa ngay trong trình duyệt. Nó giúp khám phá việc làm, không thay thế đánh giá CV bằng AI.</p></details>
-    </section>
-  </main>;
+  return (
+    <main className="workspace container ai-guide">
+      <header className="guide-hero">
+        <span className="section-kicker">HIỂU CÁCH HỒ SƠ ĐƯỢC SÀNG LỌC</span>
+        <h1>
+          AI trích bằng chứng.
+          <br />
+          <em>Quyết định thuộc về HR.</em>
+        </h1>
+        <p>
+          Không chấm điểm cảm tính. Mỗi hồ sơ được đối chiếu theo tiêu chí Bắt buộc và Ưu tiên giống quy trình của bộ phận tuyển dụng thực tế.
+        </p>
+        <a className="secondary" href="#/">
+          Khám phá việc làm ↗
+        </a>
+      </header>
+      <section className="guide-process">
+        <div>
+          <span className="section-kicker">QUY TRÌNH SÀNG LỌC HR</span>
+          <h2>
+            Tiêu chí rõ ràng,
+            <br />
+            đối chiếu có cơ sở.
+          </h2>
+          <p>
+            Nhà tuyển dụng phân tách yêu cầu thành nhóm <strong>Bắt buộc (Must-have)</strong> và{" "}
+            <strong>Ưu tiên (Nice-to-have)</strong> (hoặc hệ thống tự tách từ JD).
+          </p>
+          <p>Bạn vẫn có thể ứng tuyển mà không đồng ý AI; hồ sơ sẽ được nhà tuyển dụng xem xét thủ công.</p>
+        </div>
+        <ol>
+          <li>
+            <span>01</span>
+            <div>
+              <h3>Xác định Must-have &amp; Nice-to-have</h3>
+              <p>Tách từng yêu cầu cụ thể, định nghĩa rõ thế nào là đáp ứng đầy đủ và đáp ứng một phần, không cần chia trọng số %.</p>
+            </div>
+          </li>
+          <li>
+            <span>02</span>
+            <div>
+              <h3>Đọc và chuẩn hóa nội dung CV</h3>
+              <p>Trích xuất PDF, DOCX hoặc văn bản nhập, chuẩn hóa tiếng Việt và che email, số điện thoại trước khi gửi sang AI.</p>
+            </div>
+          </li>
+          <li>
+            <span>03</span>
+            <div>
+              <h3>Trích bằng chứng &amp; gợi ý câu hỏi</h3>
+              <p>AI đối chiếu từng tiêu chí với trích dẫn nguyên văn từ CV, tóm tắt điểm mạnh, rủi ro và gợi ý câu hỏi phone-screen cho phần còn thiếu.</p>
+            </div>
+          </li>
+          <li>
+            <span>04</span>
+            <div>
+              <h3>Phân loại tất định &amp; HR kiểm chứng</h3>
+              <p>Backend tự phân nhóm đề xuất phỏng vấn / cần làm rõ / chưa phù hợp. HR đọc lại bằng chứng và tự quyết định trạng thái hồ sơ.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+      <section className="guide-explainer">
+        <div>
+          <span className="section-kicker">PHÂN LOẠI TẤT ĐỊNH</span>
+          <h2>
+            Đạt đủ Must-have →
+            <br />
+            Đề xuất phỏng vấn.
+          </h2>
+          <p>
+            Hệ thống phân loại hoàn toàn theo quy tắc cố định dựa trên kết quả đối chiếu tiêu chí:
+            đạt 100% tiêu chí bắt buộc → <strong>Đề xuất phỏng vấn</strong>;
+            đạt một phần hoặc cần xác minh thêm → <strong>Cân nhắc · Cần làm rõ</strong>;
+            thiếu trên 50% hoặc trái yêu cầu bắt buộc → <strong>Chưa phù hợp hiện tại</strong>.
+          </p>
+          <p>
+            Chưa có bằng chứng không đồng nghĩa thiếu năng lực, và hệ thống không bao giờ tự động loại ứng viên.
+          </p>
+        </div>
+        <div className="example-calculation">
+          <span>VÍ DỤ SÀNG LỌC · KHÔNG PHẢI KẾT QUẢ THỰC</span>
+          <dl>
+            <div>
+              <dt>React thực tế (Bắt buộc)</dt>
+              <dd>Đáp ứng</dd>
+            </div>
+            <div>
+              <dt>2 năm kinh nghiệm (Bắt buộc)</dt>
+              <dd>Đáp ứng một phần</dd>
+            </div>
+            <div>
+              <dt>TypeScript (Ưu tiên)</dt>
+              <dd>Chưa có bằng chứng</dd>
+            </div>
+            <div>
+              <dt>Kiểm thử giao diện (Ưu tiên)</dt>
+              <dd>Đáp ứng</dd>
+            </div>
+            <div>
+              <dt>Kết luận sàng lọc</dt>
+              <dd>Cân nhắc · Cần làm rõ</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+      <section className="guide-faq">
+        <span className="section-kicker">NHỮNG ĐIỀU CẦN BIẾT</span>
+        <h2>Kiểm chứng, không phỏng đoán</h2>
+        <details>
+          <summary>Vì sao hệ thống bỏ chấm điểm /100?</summary>
+          <p>
+            Điểm số /100 và trọng số % thường tạo cảm giác chính xác giả tạo nhưng dễ dao động giữa các lần chạy.
+            Quy trình sàng lọc theo tiêu chí Bắt buộc / Ưu tiên kèm trích dẫn nguyên văn và câu hỏi phỏng vấn giúp HR đọc nhanh, nhất quán và minh bạch hơn.
+          </p>
+        </details>
+        <details open>
+          <summary>Kiểm tra một phiếu sàng lọc AI ở đâu?</summary>
+          <p>
+            Nhà tuyển dụng mở Quản lý tuyển dụng → Xem phiếu sàng lọc → Đối chiếu trước khi quyết định.
+            Đọc CV gốc, đối chiếu từng trích dẫn, chọn nhận định đồng ý/không đồng ý/cần xác minh và kết luận sàng lọc độc lập của bạn.
+          </p>
+        </details>
+        <details>
+          <summary>Trích dẫn có trong CV nghĩa là AI đã đúng?</summary>
+          <p>
+            Chưa. Hệ thống xác minh trích dẫn xuất hiện trong văn bản, nhưng người kiểm tra vẫn phải xem trích dẫn có liên quan,
+            có bị phủ định hoặc bị hiểu sai hay không. CV tự khai cũng chưa chứng minh kinh nghiệm là có thật.
+          </p>
+        </details>
+        <details>
+          <summary>Thông tin thiếu có nghĩa ứng viên không có kỹ năng?</summary>
+          <p>
+            Không. “Chưa có bằng chứng” nghĩa là CV chưa cung cấp đủ thông tin. Hãy dùng các câu hỏi gợi ý để xác minh qua phỏng vấn hoặc trao đổi ngắn.
+          </p>
+        </details>
+        <details>
+          <summary>Dữ liệu CV được xử lý thế nào?</summary>
+          <p>
+            File gốc được lưu riêng tư. Khi bạn cho phép AI, hệ thống che email, số điện thoại trong văn bản trước khi gửi tới dịch vụ AI được cấu hình.
+            Việc này không ẩn danh hoàn toàn. <a href="#/privacy">Xem điều khoản dữ liệu.</a>
+          </p>
+        </details>
+        <details>
+          <summary>Công cụ đối chiếu kỹ năng trên trang tìm việc có dùng AI không?</summary>
+          <p>
+            Không. Công cụ đó chuẩn hóa tên kỹ năng và đối chiếu từ khóa ngay trong trình duyệt. Nó giúp khám phá việc làm, không thay thế sàng lọc CV bằng AI.
+          </p>
+        </details>
+      </section>
+    </main>
+  );
 }

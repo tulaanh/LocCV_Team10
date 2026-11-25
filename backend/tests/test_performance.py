@@ -24,7 +24,8 @@ def test_lists_use_bounded_queries_and_do_not_load_cv_text(client, app, job, cv,
             db.add(application); db.flush()
             for version in range(2):
                 db.add(Analysis(application_id=application.id, job_id=original.id, revision=1, cache_key=str(version), model=app.state.settings.analysis_model,
-                    prompt_version=PROMPT_VERSION, snapshot=job_snapshot(original), status="completed", score=10 if version == 0 else 90,
+                    prompt_version=PROMPT_VERSION, snapshot=job_snapshot(original), status="completed",
+                    score=10 if version == 0 else 3000, recommendation="hold" if version == 0 else "interview",
                     created_at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=version)))
         db.commit()
     queries = []
@@ -39,7 +40,7 @@ def test_lists_use_bounded_queries_and_do_not_load_cv_text(client, app, job, cv,
         queries.clear()
         result = client.get(f"/api/jobs/{job['id']}/applications?pageSize=20", headers=headers("recruiter"))
         assert result.status_code == 200 and len(result.json()["items"]) == 20
-        assert all(row["analysis"]["score"] == 90 for row in result.json()["items"])
+        assert all(row["analysis"]["recommendation"] == "interview" for row in result.json()["items"])
         assert len(queries) <= 9
         assert not any("cvs.text" in query for query in queries)
     finally:

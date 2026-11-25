@@ -5,6 +5,8 @@ import math
 import sys
 from contextlib import closing
 
+from backend.text_clean import clean_extracted_text, text_quality_issues
+
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 30_000
 MAX_OCR_PAGES = 5
@@ -35,7 +37,7 @@ def read_pdf(content):
         chunks.append(text)
         if sum(map(len, chunks)) > MAX_TEXT:
             raise PDFTextError("CV vượt 30.000 ký tự; vui lòng rút gọn.")
-        if meaningful_length(text) < 30:
+        if meaningful_length(text) < 30 or text_quality_issues(text) >= 3:
             low_text.append(index)
     if not low_text:
         return "\n".join(chunks)
@@ -52,9 +54,12 @@ def read_pdf(content):
                     if textpage.count_chars() > MAX_TEXT:
                         raise PDFTextError("CV vượt 30.000 ký tự; vui lòng rút gọn.")
                     alternative = textpage.get_text_range()
-                if meaningful_length(alternative) > meaningful_length(chunks[index]):
+                if (
+                    (meaningful_length(alternative) >= 30 and text_quality_issues(alternative) < text_quality_issues(chunks[index]))
+                    or (meaningful_length(chunks[index]) < 30 and meaningful_length(alternative) > meaningful_length(chunks[index]))
+                ):
                     chunks[index] = alternative
-                if meaningful_length(chunks[index]) >= 30:
+                if meaningful_length(chunks[index]) >= 30 and text_quality_issues(chunks[index]) < 3:
                     continue
                 width, height = page.get_size()
                 if (not all(math.isfinite(value) and 0 < value <= 20_000 for value in (width, height))
@@ -83,7 +88,7 @@ def read_pdf(content):
                     bitmap.close()
             if sum(map(len, chunks)) > MAX_TEXT:
                 raise PDFTextError("CV vượt 30.000 ký tự; vui lòng rút gọn.")
-    text = "\n".join(chunks).replace("\x00", "").strip()
+    text = clean_extracted_text("\n".join(chunks))
     if len(text) < 30:
         raise PDFTextError(f"Chỉ đọc được {len(text)} ký tự từ PDF, kể cả khi thử OCR. Hãy gửi bản rõ hơn, xuất PDF có thể bôi đen/copy chữ, dùng DOCX hoặc chọn Nhập nội dung CV.")
     return text

@@ -7,13 +7,14 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.ai import AnalysisWorker, GeminiAnalyzer, safe_error, validate_evidence, weighted_score
+from backend.ai import AnalysisWorker, GeminiAnalyzer, safe_error, validate_evidence
 from backend.auth import Identity, get_identity
 from backend.config import Settings
 from backend.main import create_app
 from backend.models import Analysis, User
 from backend.routes.applications import csv_safe
-from backend.schemas import AIResult
+from backend.rubric import evaluate_screening
+from backend.schemas import AIResult, RequirementMatch
 from .conftest import headers
 from .fakes import FakeAnalyzer
 from .test_workflows import apply, process
@@ -81,7 +82,7 @@ def test_model_timeout_fails_without_zero_score(client, app, job, cv):
         asyncio.run(worker.run_once())
     with app.state.sessions() as db:
         row = db.scalar(select(Analysis))
-        assert row.status == "failed" and row.score is None and row.attempts == 3
+        assert row.status == "failed" and row.recommendation is None and row.attempts == 3
         assert "thời gian" in row.error
 
 
@@ -100,7 +101,7 @@ def test_quota_error_is_safe_and_retryable(client, app, job, cv):
         asyncio.run(worker.run_once())
     response = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
     assert response["items"][0]["status"] == "failed"
-    assert response["items"][0]["score"] is None
+    assert response["items"][0]["recommendation"] is None
     assert "SECRET" not in str(response)
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"), json={})
     assert process(app)
@@ -116,20 +117,33 @@ def test_invalid_ai_and_daily_limit(client, app, job, cv):
     asyncio.run(worker.run_once())
     with app.state.sessions() as db:
         task = db.scalar(select(Analysis))
-        assert task.status == "failed" and task.score is None and "không hợp lệ" in task.error
+        assert task.status == "failed" and task.recommendation is None and "không hợp lệ" in task.error
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"), json={})
     asyncio.run(worker.run_once())
     with app.state.sessions() as db:
         assert "giới hạn AI trong ngày" in db.scalar(select(Analysis)).error
 
 
-def test_unsupported_evidence_and_score():
-    criterion = {"score": 80, "evidence": ["React"], "missing": [], "explanation": "Known skill"}
-    result = AIResult(skills=criterion, experience={**criterion, "score": 60}, projects={**criterion, "score": 50}, extractedSkills=["React"], summary="Match")
-    assert weighted_score(result, {"skills": 50, "experience": 30, "projects": 20}) == 68
-    validate_evidence(result, "Experienced with React and testing")
+def test_unsupported_evidence_and_screening_rules():
+    criteria = [
+        {"id": "req-1", "text": "React", "category": "skills", "importance": "required", "full": "f", "partial": "p"},
+        {"id": "req-2", "text": "Testing", "category": "skills", "importance": "preferred", "full": "f", "partial": "p"},
+    ]
+    result = AIResult(
+        extractedSkills=["React"],
+        requirementMatches=[
+            RequirementMatch(requirementId="req-1", evidence=["React"], missing=[], explanation="Known skill", status="met"),
+            RequirementMatch(requirementId="req-2", evidence=[], missing=["Chưa rõ kiểm thử"], explanation="Missing", status="not_evidenced"),
+        ],
+        strengths=["Có kinh nghiệm React"],
+        concerns=["Chưa rõ kinh nghiệm Testing"],
+        interviewQuestions=[],
+        summary="Phù hợp",
+    )
+    assert evaluate_screening(result.requirementMatches, criteria)["recommendation"] == "interview"
+    validate_evidence(result, "Experienced with React and testing", {"criteria": criteria})
     with pytest.raises(ValueError):
-        validate_evidence(result, "Experienced with Excel only")
+        validate_evidence(result, "Experienced with Excel only", {"criteria": criteria})
     assert csv_safe("=HYPERLINK(\"bad\")").startswith("'")
     assert csv_safe(0) == "0"
 
@@ -137,8 +151,14 @@ def test_unsupported_evidence_and_score():
 def test_gemini_sdk_boundary_and_no_tools(monkeypatch):
     from google import genai
     captured = {}
-    criterion = {"score": 0, "evidence": [], "missing": ["No evidence"], "explanation": "Missing"}
-    result = AIResult(skills=criterion, experience=criterion, projects=criterion, extractedSkills=[], summary="Missing")
+    result = AIResult(
+        extractedSkills=[],
+        requirementMatches=[RequirementMatch(requirementId="REQ-1", evidence=[], missing=["No evidence"], explanation="Missing", status="not_evidenced")],
+        strengths=[],
+        concerns=["No evidence"],
+        interviewQuestions=[],
+        summary="Missing",
+    )
     class Response:
         text = result.model_dump_json()
     class Models:
@@ -160,6 +180,8 @@ def test_gemini_sdk_boundary_and_no_tools(monkeypatch):
     assert asyncio.run(adapter.analyze("CV text", {"title": "React"}, "test-model")) == result
     assert captured["client"]["http_options"].timeout == 60000
     assert captured["config"].response_schema is AIResult
+    assert captured["config"].temperature == 0.0
+    assert captured["config"].seed == 0
     assert not captured["config"].tools
 
 

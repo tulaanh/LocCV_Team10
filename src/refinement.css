@@ -468,3 +468,36 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 @media (max-width:640px) { .application-status-control { min-width: 150px; } }
 .applicant-row .panel-heading > div:first-child { min-width: 0; }
 .applicant-row h3 { overflow-wrap: anywhere; }
+
+/* HR CV Screening Sheet & Recommendation Badges */
+.pill.interview { background: #dff4e7; color: #076b41; font-weight: 700; }
+.pill.clarify { background: #fff3da; color: #8c5c0c; font-weight: 700; }
+.pill.hold { background: #fbe8e6; color: #9c332b; font-weight: 700; }
+
+.screening-banner { border: 1px solid #d7e6dc; border-radius: 14px; padding: 18px 20px; margin: 14px 0; background: #f3f9f5; }
+.screening-banner.clarify { background: #fffaf0; border-color: #ecdcb9; }
+.screening-banner.hold { background: #fdf4f3; border-color: #eed0cd; }
+.screening-banner-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.screening-reason { font-size: 14px; font-weight: 600; margin: 8px 0; color: var(--ink); }
+.rec-summary-strip { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
+
+.screening-scan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+.screening-card { border: 1px solid #dce7df; border-radius: 12px; padding: 16px 18px; background: #fff; min-width: 0; }
+.screening-card.strengths { border-left: 4px solid #138a5b; }
+.screening-card.concerns { border-left: 4px solid #c98624; }
+.screening-card ul { margin: 8px 0 0; padding-left: 18px; }
+.screening-card li { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+
+.criteria-group { margin-top: 16px; }
+.criteria-group-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: #eff6f1; border-radius: 8px; margin-bottom: 6px; }
+.criteria-group-header h4 { margin: 0; font-size: 13px; }
+.criteria-group-header span { font-size: 12px; font-weight: 650; color: var(--green); }
+
+.interview-questions ol { margin: 10px 0 0; padding-left: 20px; }
+.interview-questions li { margin: 12px 0; overflow-wrap: anywhere; }
+.interview-questions li strong { display: block; font-size: 13px; color: var(--ink); }
+.interview-questions li p { margin: 4px 0 0; }
+
+@media (max-width: 640px) {
+  .screening-scan-grid { grid-template-columns: 1fr; }
+}

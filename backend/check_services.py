@@ -75,10 +75,13 @@ def main():
             if not settings.ai_configured:
                 raise SystemExit("AI provider configuration is missing.")
             cv_text = "Fictional applicant: React developer with two years of web experience."
+            criteria = [{"id": "REQ-1", "text": "React", "category": "skills", "importance": "required",
+                         "full": "Có kinh nghiệm làm việc với React.", "partial": "Có đề cập React."}]
+            snapshot = {"title": "React developer", "requirements": ["React"], "criteria": criteria, "criteriaSource": "auto_from_jd"}
             try:
                 reserve_ai_request(sessions, settings)
-                result = asyncio.run(make_analyzer(settings, lambda: reserve_ai_request(sessions, settings)).analyze(cv_text, {"title": "React developer", "requirements": ["React"], "weights": {"skills": 50, "experience": 30, "projects": 20}}, settings.analysis_model))
-                validate_evidence(result, cv_text)
+                result = asyncio.run(make_analyzer(settings, lambda: reserve_ai_request(sessions, settings)).analyze(cv_text, snapshot, settings.analysis_model))
+                validate_evidence(result, cv_text, snapshot)
             except Exception as error:
                 raise SystemExit("AI preflight failed: " + safe_error(error)) from None
             print(f"AI structured response and evidence: OK (provider={settings.ai_provider}, model={settings.ai_model})")

@@ -8,11 +8,12 @@ from datetime import datetime, timezone
 from itertools import combinations
 
 from .ai import (AnalysisFailure, PROMPT_VERSION, error_code, make_analyzer, redact_contacts,
-                 reserve_ai_request, safe_error, validate_evidence, weighted_score)
+                 reserve_ai_request, safe_error, validate_evidence)
 from .config import ROOT, Settings
 from .demo_data import generate
 from .database import make_database
 from .files import extract_text
+from .rubric import SCREENING_VERSION, derive_criteria, evaluate_screening
 
 
 def metrics(records):
@@ -56,9 +57,11 @@ async def evaluate():
     blocked, called = None, False
     try:
         for job in jobs:
+            criteria, criteria_source = derive_criteria(job["snapshot"])
+            snapshot = {**job["snapshot"], "criteria": criteria, "criteriaSource": criteria_source, "screeningVersion": SCREENING_VERSION}
             for cv in job["cvs"]:
                 text = redact_contacts(extract_text((directory / cv["filename"]).read_bytes(), cv["filename"]))
-                key = hashlib.sha256(json.dumps([text, job["snapshot"], settings.analysis_model, PROMPT_VERSION], sort_keys=True).encode()).hexdigest()
+                key = hashlib.sha256(json.dumps([text, snapshot, settings.analysis_model, PROMPT_VERSION], sort_keys=True).encode()).hexdigest()
                 cached = next((row for row in previous["records"] if row.get("cacheKey") == key and row.get("score") is not None), None)
                 row = cached or {"job": job["id"], "cv": cv["id"], "expectedRank": cv["expectedRank"], "cacheKey": key}
                 if not cached:
@@ -71,8 +74,10 @@ async def evaluate():
                             reserve_ai_request(sessions, settings)
                             called = True
                             async with asyncio.timeout(settings.ai_timeout):
-                                result = validate_evidence(await analyzer.analyze(text, job["snapshot"], settings.analysis_model), text, job["snapshot"])
-                            row.update(score=weighted_score(result, job["snapshot"]["weights"], job["snapshot"].get("rubric")), result=result.model_dump())
+                                result = validate_evidence(await analyzer.analyze(text, snapshot, settings.analysis_model), text, snapshot)
+                            screening = evaluate_screening(result.requirementMatches, criteria)
+                            row.update(score=screening["priority"], recommendation=screening["recommendation"],
+                                       screeningSummary=screening["summary"], result=result.model_dump())
                         except Exception as error:
                             row.update(score=None, error=safe_error(error))
                             if error_code(error) in (401, 403, 429) or isinstance(error, AnalysisFailure):

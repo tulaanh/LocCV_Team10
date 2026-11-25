@@ -13,6 +13,7 @@ import {
   categories,
   dateLabel,
   lines,
+  recommendationLabels,
   statuses,
   validateCV,
 } from "../lib/format";
@@ -25,6 +26,7 @@ import type {
   Job,
   JobInput,
   Page,
+  ScreeningRecommendation,
 } from "../types";
 
 const emptyJob: JobInput = {
@@ -38,7 +40,6 @@ const emptyJob: JobInput = {
   skills: [],
   experience: "",
   workingHours: "Toàn thời gian",
-  weights: { skills: 50, experience: 30, projects: 20 },
   isOpen: true,
 };
 
@@ -225,20 +226,12 @@ function JobForm({
     [skills, setSkills] = useState(draft.skills.join(", "));
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const weightTotal = Object.values(draft.weights).reduce(
-    (sum, value) => sum + value,
-    0,
-  );
   function field(key: keyof JobInput, value: unknown) {
     setDraft((previous) => ({ ...previous, [key]: value, rubricConfirmed: false }));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    if (weightTotal !== 100) {
-      setError("Tổng trọng số phải bằng 100%.");
-      return;
-    }
     // Select fields explicitly: Job details include read-only server properties.
     const body: JobInput = {
       title: draft.title,
@@ -254,7 +247,6 @@ function JobForm({
         .filter(Boolean),
       experience: draft.experience,
       workingHours: draft.workingHours,
-      weights: draft.weights,
       isOpen: draft.isOpen,
       rubric: draft.rubric || [],
       rubricConfirmed: !!draft.rubricConfirmed,
@@ -276,7 +268,7 @@ function JobForm({
     <form className="stack-form" onSubmit={submit}>
       {initial && (
         <p className="notice">
-          Sửa yêu cầu hoặc trọng số sẽ tạo phiên bản mới; kết quả AI cũ cần được
+          Sửa yêu cầu hoặc bộ tiêu chí sẽ tạo phiên bản mới; kết quả sàng lọc AI cũ cần được
           phân tích lại.
         </p>
       )}
@@ -358,35 +350,6 @@ function JobForm({
         />
       </label>
       <RubricEditor value={draft.rubric || []} confirmed={!!draft.rubricConfirmed} requirements={lines(requirements)} onChange={(rubric, rubricConfirmed) => setDraft(previous => ({ ...previous, rubric, rubricConfirmed }))} />
-      <fieldset>
-        <legend>Trọng số ba nhóm (dùng khi chưa có rubric) · Tổng {weightTotal}%</legend>
-        <div className="form-grid">
-          {(
-            [
-              ["skills", "Kỹ năng"],
-              ["experience", "Kinh nghiệm"],
-              ["projects", "Dự án / thành tích"],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key}>
-              {label} (%)
-              <input
-                type="number"
-                required
-                min={0}
-                max={100}
-                value={draft.weights[key]}
-                onChange={(event) =>
-                  field("weights", {
-                    ...draft.weights,
-                    [key]: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
       <label className="check-row">
         <input
           type="checkbox"
@@ -570,10 +533,12 @@ function RecruiterWorkspace({ job }: { job: Job }) {
         </span>
         <h2>{job.title}</h2>
         <p className="muted">
-          {job.rubric?.length ? `Rubric đã xác nhận · ${job.rubric.length} yêu cầu · trọng số tổng 100%` : `Kỹ năng ${job.weights.skills}% · Kinh nghiệm ${job.weights.experience}% · Dự án ${job.weights.projects}%`}
+          {job.rubric?.length
+            ? `Bộ tiêu chí HR đã xác nhận · ${job.rubric.length} tiêu chí (${job.rubric.filter(r => r.importance !== "preferred").length} bắt buộc, ${job.rubric.filter(r => r.importance === "preferred").length} ưu tiên)`
+            : `Sàng lọc tự động từ JD · ${job.criteria?.length || job.requirements.length} tiêu chí`}
         </p>
         <p className="muted">
-          Điểm AI hỗ trợ xem xét và luôn kèm bằng chứng. Nhà tuyển dụng quyết
+          AI trích bằng chứng theo từng tiêu chí và gợi ý câu hỏi phỏng vấn. Nhà tuyển dụng quyết
           định trạng thái hồ sơ.
         </p>
         {!job.isOpen && <p className="notice">Tin đã đóng nên không nhận thêm CV. Bạn vẫn có thể phân tích, xem xét và cập nhật trạng thái các hồ sơ hiện có.</p>}
@@ -653,18 +618,20 @@ function RecruiterWorkspace({ job }: { job: Job }) {
             </button>
           </div>
         </div>
-        <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản chấm được dùng lại để tiết kiệm lượt; lỗi AI không được thay bằng điểm 0.</p>
+        <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản sàng lọc được dùng lại để tiết kiệm lượt.</p>
         {analyses && (
           <>
             <div className="stats-grid">
-              {(["completed", "pending", "running", "failed"] as const).map(
-                (key) => (
-                  <div className="stat" key={key}>
-                    <strong>{analyses.counts[key]}</strong>
-                    <span>{analysisStatuses[key]}</span>
-                  </div>
-                ),
-              )}
+              {(["interview", "clarify", "hold"] as ScreeningRecommendation[]).map((key) => (
+                <div className="stat" key={key}>
+                  <strong>{analyses.recommendationCounts?.[key] ?? 0}</strong>
+                  <span>{recommendationLabels[key]}</span>
+                </div>
+              ))}
+              <div className="stat">
+                <strong>{analyses.counts.pending + analyses.counts.running + analyses.counts.failed}</strong>
+                <span>Chờ xử lý / Lỗi</span>
+              </div>
             </div>
             <div className="table-wrap">
               <table>
@@ -672,39 +639,57 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                   <tr>
                     <th>Hồ sơ</th>
                     <th>Trạng thái AI</th>
-                    <th>Điểm /100</th>
+                    <th>Đề xuất sàng lọc</th>
+                    <th>Tiêu chí đạt</th>
                     <th>Chi tiết</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {analyses.items.map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        {item.candidateName ||
-                          names[item.applicationId] ||
-                          "Hồ sơ"}
-                      </td>
-                      <td>
-                        <span className={`pill ${item.status}`}>
-                          {analysisStatuses[item.status]}
-                        </span>
-                        {item.error && (
-                          <small className="error-inline">{item.error}</small>
-                        )}
-                      </td>
-                      <td className="score">
-                        {item.score === null ? "—" : item.score}
-                      </td>
-                      <td>
-                        <button
-                          className="text-button"
-                          onClick={() => setResult(item)}
-                        >
-                          Xem giải thích
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {analyses.items.map((item) => {
+                    const req = item.screeningSummary?.required;
+                    const pref = item.screeningSummary?.preferred;
+                    const ratio = item.screeningSummary
+                      ? [
+                          req && req.total ? `${req.met}/${req.total} bắt buộc` : "",
+                          pref && pref.total ? `${pref.met}/${pref.total} ưu tiên` : "",
+                        ].filter(Boolean).join(" · ")
+                      : "—";
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          {item.candidateName ||
+                            names[item.applicationId] ||
+                            "Hồ sơ"}
+                        </td>
+                        <td>
+                          <span className={`pill ${item.status}`}>
+                            {analysisStatuses[item.status]}
+                          </span>
+                          {item.error && (
+                            <small className="error-inline">{item.error}</small>
+                          )}
+                        </td>
+                        <td>
+                          {item.recommendation ? (
+                            <span className={`pill ${item.recommendation}`}>
+                              {recommendationLabels[item.recommendation]}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>{ratio || "—"}</td>
+                        <td>
+                          <button
+                            className="text-button"
+                            onClick={() => setResult(item)}
+                          >
+                            Xem phiếu sàng lọc
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -784,7 +769,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
         )}
       </section>
       {result && (
-        <Modal title="Giải thích đánh giá CV" onClose={() => setResult(null)}>
+        <Modal title="Phiếu sàng lọc CV" onClose={() => setResult(null)}>
           <AnalysisDetail item={result} />
           <AIVerification key={result.id} item={result} onSaved={() => setVersion(value => value + 1)} />
         </Modal>
@@ -813,13 +798,17 @@ function AIServiceStatus() {
   if (!status) return null;
   return <aside className="service-status" data-paused={!status.enabled || !status.remaining} aria-label="Trạng thái phân tích AI">
     <div><strong>{status.enabled ? (status.remaining ? "Đã bật phân tích AI" : "Đã dùng hết hạn mức AI hôm nay") : "Phân tích AI đang tạm dừng"}</strong>
-      <p>{status.enabled ? `${aiService} đối chiếu kỹ năng, kinh nghiệm và dự án. Xem bằng chứng trước khi chọn ứng viên.` : "Hồ sơ vẫn được lưu để xem xét thủ công. Cần cấu hình dịch vụ và bật worker để xử lý AI."}</p>
+      <p>{status.enabled ? `${aiService} đối chiếu tiêu chí bắt buộc, ưu tiên và gợi ý câu hỏi phỏng vấn. Xem bằng chứng trước khi chọn ứng viên.` : "Hồ sơ vẫn được lưu để xem xét thủ công. Cần cấu hình dịch vụ và bật worker để xử lý AI."}</p>
     </div>
     <div className="quota"><strong>{status.remaining}/{status.limit}</strong> lượt còn lại<p>Hạn mức chung · đặt lại lúc 00:00 UTC</p></div>
   </aside>;
 }
 
 function AnalysisDetail({ item }: { item: Analysis }) {
+  const criteria = item.criteria?.length ? item.criteria : item.rubric || [];
+  const criteriaById = new Map(criteria.map((c) => [c.id, c.text]));
+  const req = item.screeningSummary?.required;
+  const pref = item.screeningSummary?.preferred;
   return (
     <div className="analysis-detail">
       <p className="muted">
@@ -835,41 +824,88 @@ function AnalysisDetail({ item }: { item: Analysis }) {
       )}
       {item.result ? (
         <>
-          <h3 className="score">{item.score}/100</h3>
-          <p className="review-note">Điểm thể hiện mức phù hợp theo nội dung CV và yêu cầu vị trí, không phải xác suất thành công. Thông tin thiếu cần được xác minh khi phỏng vấn; quyết định tuyển dụng thuộc về người đánh giá.</p>
-          <p>{item.result.summary}</p>
-          <p>
-            <strong>Kỹ năng trích xuất:</strong>{" "}
-            {item.result.extractedSkills.join(", ") || "Chưa xác định"}
-          </p>
-          {(
-            [
-              ["skills", "Kỹ năng"],
-              ["experience", "Kinh nghiệm"],
-              ["projects", "Dự án / thành tích"],
-            ] as const
-          ).filter(([key]) => !item.rubric?.length || item.rubric.some(row => row.category === key)).map(([key, label]) => (
-            <section key={key}>
-              <h3>
-                {label} · {item.result![key].score}/100
-              </h3>
-              <progress className="criterion-bar" max={100} value={item.result![key].score} aria-label={`Điểm ${label}`} />
-              <p>{item.result![key].explanation}</p>
-              <strong>Bằng chứng trong CV</strong>
-              <ul>
-                {item.result![key].evidence.map((value, index) => (
-                  <li key={index}>{value}</li>
-                ))}
-              </ul>
-              <strong>Thông tin thiếu</strong>
-              <ul>
-                {item.result![key].missing.map((value, index) => (
-                  <li key={index}>{value}</li>
-                ))}
-              </ul>
+          <div className={`screening-banner ${item.recommendation || "clarify"}`}>
+            <div className="screening-banner-top">
+              <span className="section-kicker">ĐỀ XUẤT SÀNG LỌC</span>
+              {item.recommendation && (
+                <span className={`pill ${item.recommendation}`}>
+                  {recommendationLabels[item.recommendation]}
+                </span>
+              )}
+            </div>
+            {item.screeningSummary?.reason && (
+              <p className="screening-reason">{item.screeningSummary.reason}</p>
+            )}
+            {item.screeningSummary && (
+              <div className="rec-summary-strip">
+                {req && req.total > 0 && (
+                  <span>Bắt buộc: {req.met}/{req.total} đạt · {req.partial} một phần</span>
+                )}
+                {pref && pref.total > 0 && (
+                  <span>Ưu tiên: {pref.met}/{pref.total} đạt · {pref.partial} một phần</span>
+                )}
+              </div>
+            )}
+            <p className="review-note">
+              Kết quả sàng lọc được tổng hợp theo quy tắc cố định từ bằng chứng trong CV. Quyết định tuyển dụng luôn thuộc về HR.
+            </p>
+          </div>
+          <section>
+            <h3>Tóm tắt nhanh cho HR</h3>
+            <p>{item.result.summary}</p>
+            <p>
+              <strong>Kỹ năng trích xuất từ CV:</strong>{" "}
+              {item.result.extractedSkills.join(", ") || "Chưa xác định"}
+            </p>
+          </section>
+          <div className="screening-scan-grid">
+            <section className="screening-card strengths">
+              <h3>Điểm mạnh nổi bật</h3>
+              {item.result.strengths?.length ? (
+                <ul>
+                  {item.result.strengths.map((value, index) => (
+                    <li key={index}>{value}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">Chưa ghi nhận điểm mạnh nổi bật.</p>
+              )}
             </section>
-          ))}
+            <section className="screening-card concerns">
+              <h3>Điểm cần lưu ý / Rủi ro</h3>
+              {item.result.concerns?.length ? (
+                <ul>
+                  {item.result.concerns.map((value, index) => (
+                    <li key={index}>{value}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">Chưa ghi nhận rủi ro cần lưu ý.</p>
+              )}
+            </section>
+          </div>
           <RequirementResults item={item} />
+          <section className="interview-questions">
+            <span className="section-kicker">GỢI Ý TRAO ĐỔI</span>
+            <h3>Câu hỏi phỏng vấn / Phone-screen</h3>
+            {item.result.interviewQuestions?.length ? (
+              <ol>
+                {item.result.interviewQuestions.map((q, index) => (
+                  <li key={index}>
+                    <strong>{q.question}</strong>
+                    <p className="muted">
+                      Mục đích: {q.purpose}
+                      {q.requirementId && criteriaById.has(q.requirementId)
+                        ? ` · Liên quan: ${criteriaById.get(q.requirementId)}`
+                        : ""}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted">Không có câu hỏi xác minh bổ sung.</p>
+            )}
+          </section>
         </>
       ) : (
         <p>

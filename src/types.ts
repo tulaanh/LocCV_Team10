@@ -22,12 +22,41 @@ export type Company = {
   contactPhone?: string;
 };
 export type Weights = { skills: number; experience: number; projects: number };
-export type RubricRequirement = {
-  id: string; text: string; category: keyof Weights; importance: "required" | "preferred";
-  weight: number; full: string; partial: string;
+export type ScreeningRecommendation = "interview" | "clarify" | "hold";
+export type ScreeningCriterion = {
+  id: string;
+  text: string;
+  category: "skills" | "experience" | "projects" | "general";
+  importance: "required" | "preferred";
+  full: string;
+  partial: string;
 };
-export type RequirementMatch = { requirementId: string; status: "met" | "partial" | "not_evidenced" | "contradicted";
-  evidence: string[]; explanation: string; missing: string[] };
+export type RubricRequirement = ScreeningCriterion;
+export type RequirementMatch = {
+  requirementId: string;
+  status: "met" | "partial" | "not_evidenced" | "contradicted";
+  evidence: string[];
+  explanation: string;
+  missing: string[];
+};
+export type CriterionCounts = {
+  total: number;
+  met: number;
+  partial: number;
+  notEvidenced: number;
+  contradicted: number;
+};
+export type ScreeningSummary = {
+  required: CriterionCounts;
+  preferred: CriterionCounts;
+  ruleVersion: string;
+  reason: string;
+};
+export type InterviewQuestion = {
+  requirementId: string;
+  question: string;
+  purpose: string;
+};
 export type Job = {
   id: string;
   title: string;
@@ -46,16 +75,18 @@ export type Job = {
   experience: string;
   workingHours: string;
   weights: Weights;
-  rubric?: RubricRequirement[];
+  rubric?: ScreeningCriterion[];
   rubricConfirmed?: boolean;
+  criteria?: ScreeningCriterion[];
+  criteriaSource?: "recruiter_confirmed" | "auto_from_jd";
   revision: number;
   isOpen: boolean;
   createdAt: string;
 };
 export type JobInput = Omit<
   Job,
-  "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt"
->;
+  "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt" | "weights" | "criteria" | "criteriaSource"
+> & { weights?: Weights };
 export type Page<T> = {
   items: T[];
   total: number;
@@ -63,29 +94,26 @@ export type Page<T> = {
   pageSize: number;
 };
 export type CV = { id: string; filename: string; createdAt: string };
-export type Criterion = {
-  score: number;
-  evidence: string[];
-  missing: string[];
-  explanation: string;
-};
 export type AIResult = {
-  requirementMatches?: RequirementMatch[];
-  skills: Criterion;
-  experience: Criterion;
-  projects: Criterion;
   extractedSkills: string[];
+  requirementMatches: RequirementMatch[];
+  strengths: string[];
+  concerns: string[];
+  interviewQuestions: InterviewQuestion[];
   summary: string;
 };
 export type Analysis = {
-  rubric?: RubricRequirement[];
+  rubric?: ScreeningCriterion[];
+  criteria?: ScreeningCriterion[];
+  criteriaSource?: "recruiter_confirmed" | "auto_from_jd";
   id: string;
   applicationId: string;
   candidateName?: string;
   status: "pending" | "running" | "completed" | "failed";
   revision: number;
   stale: boolean;
-  score: number | null;
+  recommendation: ScreeningRecommendation | null;
+  screeningSummary: ScreeningSummary | null;
   result: AIResult | null;
   error: string | null;
   debugOutput?: string | null;
@@ -110,5 +138,6 @@ export type Application = {
 };
 export type AnalysisPage = Page<Analysis> & {
   counts: Record<Analysis["status"], number>;
+  recommendationCounts: Record<ScreeningRecommendation, number>;
   revision: number;
 };

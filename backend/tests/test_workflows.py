@@ -79,7 +79,7 @@ def test_apply_analyze_permissions_cache_and_revision(client, app, job, cv, job_
     assert process(app)
     result = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
     assert result["counts"]["completed"] == 1
-    assert result["items"][0]["score"] == 85
+    assert result["items"][0]["recommendation"] == "interview"
     assert result["items"][0]["candidateName"] == "Ứng viên thử"
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 200
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other-recruiter")).status_code == 403
@@ -144,7 +144,7 @@ def test_recruiter_import_text_cv(client, app, job):
     assert client.get(download, headers=headers("recruiter")).text == body["text"]
     assert process(app)
     analyses = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
-    assert analyses["items"][0]["result"]["skills"]["evidence"] == [body["text"]]
+    assert analyses["items"][0]["result"]["requirementMatches"][0]["evidence"] == [body["text"]]
     assert client.post(endpoint, headers=headers("recruiter"), json=body).status_code == 409
     assert not app.state.storage.objects
 
@@ -212,5 +212,5 @@ def test_recover_running_and_csv(client, app, job, cv):
     worker.recover()
     assert process(app)
     export = client.get(f"/api/jobs/{job['id']}/results.csv", headers=headers("recruiter"))
-    assert export.status_code == 200 and "85" in export.text
+    assert export.status_code == 200 and "Đề xuất phỏng vấn" in export.text
     assert client.get(f"/api/jobs/{job['id']}/results.csv", headers=headers("other-recruiter")).status_code == 403

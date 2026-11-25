@@ -121,9 +121,26 @@ export function JobDetail({ id }: { id: string }) {
                 <h2>Chi tiết việc làm</h2>
                 <DetailList title="Mô tả công việc" items={job.description} />
                 <DetailList title="Yêu cầu ứng viên" items={job.requirements} />
-                {!!job.rubric?.length && <details className="jd-rubric-disclosure"><summary><span>Cách hồ sơ được đánh giá</span><small>{job.rubric.length} tiêu chí · Xem chi tiết</small></summary><p className="muted">Các yêu cầu và trọng số đã được nhà tuyển dụng xác nhận. Chưa có bằng chứng trong CV không đồng nghĩa bạn không có năng lực.</p>
-                  {job.rubric.map(row => <details className="requirement-result" key={row.id}><summary>{row.text} · {row.weight}% · {row.importance === "required" ? "Bắt buộc" : "Ưu tiên"}</summary><p><strong>Đáp ứng đầy đủ:</strong> {row.full}</p><p><strong>Đáp ứng một phần:</strong> {row.partial}</p></details>)}
-                </details>}
+                {!!(job.rubric?.length || job.criteria?.length) && (
+                  <details className="jd-rubric-disclosure">
+                    <summary>
+                      <span>Cách hồ sơ được đánh giá</span>
+                      <small>{(job.rubric?.length ? job.rubric : job.criteria)!.length} tiêu chí · Xem chi tiết</small>
+                    </summary>
+                    <p className="muted">
+                      Các tiêu chí sàng lọc được phân nhóm Bắt buộc (Must-have) và Ưu tiên (Nice-to-have). Chưa có bằng chứng trong CV không đồng nghĩa bạn không có năng lực.
+                    </p>
+                    {(job.rubric?.length ? job.rubric : job.criteria)!.map((row) => (
+                      <details className="requirement-result" key={row.id}>
+                        <summary>
+                          {row.text} · {row.importance === "required" ? "Bắt buộc" : "Ưu tiên"}
+                        </summary>
+                        <p><strong>Đáp ứng đầy đủ:</strong> {row.full}</p>
+                        <p><strong>Đáp ứng một phần:</strong> {row.partial}</p>
+                      </details>
+                    ))}
+                  </details>
+                )}
                 <DetailList title="Kỹ năng" items={job.skills} />
                 <DetailList title="Quyền lợi" items={job.benefits} />
               </section>
@@ -337,7 +354,7 @@ function ApplyForm({ job }: { job: Job }) {
         </span>
       </label>
       <p className="muted">
-        Website đồ án: ưu tiên sử dụng CV giả lập. Điểm AI hỗ trợ xem xét, không
+        Website đồ án: ưu tiên sử dụng CV giả lập. Kết quả sàng lọc AI hỗ trợ xem xét, không
         tự quyết định tuyển dụng.
       </p>
       <ErrorNotice message={error} />

@@ -14,6 +14,7 @@ from fastapi import HTTPException, UploadFile
 
 from .models import CV, uid
 from .config import ROOT
+from .text_clean import clean_extracted_text
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 30_000
@@ -61,7 +62,7 @@ def extract_text(content: bytes, filename: str) -> str:
         raise
     except Exception:
         raise HTTPException(422, "Không đọc được CV. Kiểm tra file PDF/DOCX có hợp lệ hay không.") from None
-    text = text.replace("\x00", "").strip()
+    text = clean_extracted_text(text)
     if len(text) < 30:
         raise HTTPException(422, "CV đọc được ít hơn 30 ký tự. Hãy gửi bản rõ hơn, dùng DOCX hoặc chọn Nhập nội dung CV.")
     if len(text) > MAX_TEXT:
@@ -124,7 +125,7 @@ def store_upload(upload: UploadFile, user_id: str, storage) -> CV:
 
 
 def make_text_cv(text: str, user_id: str) -> CV:
-    text = text.replace("\x00", "").strip()
+    text = clean_extracted_text(text)
     if len(text) < 30 or len(text) > MAX_TEXT:
         raise HTTPException(422, "Nội dung CV phải có từ 30 đến 30.000 ký tự.")
     content = text.encode("utf-8")

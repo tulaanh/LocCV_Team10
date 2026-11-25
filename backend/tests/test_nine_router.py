@@ -9,7 +9,7 @@ from backend.ai import NineRouterAnalyzer, make_analyzer, safe_error
 from backend.config import Settings
 from backend.models import Analysis
 from backend.presenters import analysis_data
-from backend.schemas import AIResult
+from backend.schemas import AIResult, InterviewQuestion, RequirementMatch
 from .conftest import headers
 from .test_workflows import apply
 
@@ -21,8 +21,28 @@ def router_settings(**kwargs):
 
 
 def result_data():
-    criterion = {"score": 0, "evidence": [], "missing": ["Chưa đủ thông tin"], "explanation": "Cần xác minh."}
-    return AIResult(skills=criterion, experience=criterion, projects=criterion, extractedSkills=[], summary="Dữ liệu giả lập.")
+    return AIResult(
+        extractedSkills=[],
+        requirementMatches=[
+            RequirementMatch(
+                requirementId="REQ-1",
+                evidence=[],
+                missing=["Chưa đủ thông tin"],
+                explanation="Cần xác minh.",
+                status="not_evidenced",
+            )
+        ],
+        strengths=[],
+        concerns=["Chưa đủ thông tin"],
+        interviewQuestions=[
+            InterviewQuestion(
+                requirementId="REQ-1",
+                question="Bạn có thể chia sẻ thêm kinh nghiệm liên quan?",
+                purpose="Xác minh tiêu chí còn thiếu.",
+            )
+        ],
+        summary="Dữ liệu giả lập.",
+    )
 
 
 def mock_transport(monkeypatch, handler):
@@ -37,9 +57,10 @@ def test_router_uses_server_key_alias_schema_and_no_redirect(monkeypatch):
         assert request.headers["Authorization"] == "Bearer test-server-secret"
         body = json.loads(request.content)
         assert body["model"] == "HR-TECH"
+        assert body["temperature"] == 0 and body["seed"] == 0
         assert body["stream"] is False and "tools" not in body
         assert body["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
-        assert body["response_format"]["json_schema"]["schema"]["$defs"]["Criterion"]["additionalProperties"] is False
+        assert body["response_format"]["json_schema"]["schema"]["$defs"]["RequirementMatch"]["additionalProperties"] is False
         assert "test-server-secret" not in str(body)
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": result_data().model_dump_json()}}]})
     mock_transport(monkeypatch, handler)

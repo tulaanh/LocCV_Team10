@@ -63,9 +63,8 @@ class Weights(Input):
 class RubricRequirement(Input):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     text: str = Field(min_length=3, max_length=1000)
-    category: Literal["skills", "experience", "projects"]
-    importance: Literal["required", "preferred"]
-    weight: int = Field(ge=1, le=100, strict=True)
+    category: Literal["skills", "experience", "projects", "general"] = "skills"
+    importance: Literal["required", "preferred"] = "required"
     full: str = Field(min_length=10, max_length=1000)
     partial: str = Field(min_length=10, max_length=1000)
 
@@ -90,11 +89,9 @@ class JobInput(Input):
     def content_size(self):
         if self.rubric:
             if not self.rubricConfirmed:
-                raise ValueError("Cần xác nhận rubric trước khi lưu.")
-            if sum(item.weight for item in self.rubric) != 100:
-                raise ValueError("Tổng trọng số rubric phải bằng 100%.")
+                raise ValueError("Cần xác nhận bộ tiêu chí trước khi lưu.")
             if len({item.id for item in self.rubric}) != len(self.rubric):
-                raise ValueError("Mã yêu cầu rubric không được trùng.")
+                raise ValueError("Mã tiêu chí không được trùng.")
         for values in [self.description, self.requirements, self.benefits, self.skills]:
             if any(not value.strip() or len(value) > 2000 for value in values):
                 raise ValueError("Mỗi mục phải có nội dung và tối đa 2000 ký tự.")
@@ -127,13 +124,13 @@ class AnalysisInput(Input):
 
 class ReviewInput(Input):
     verdict: Literal["agree", "disagree", "uncertain"]
-    humanScore: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False, strict=True)
+    humanRecommendation: Literal["interview", "clarify", "hold"] | None = None
     note: str = Field(min_length=10, max_length=2000)
 
     @model_validator(mode="after")
-    def score_for_conclusion(self):
-        if self.verdict != "uncertain" and self.humanScore is None:
-            raise ValueError("Cần nhập điểm đối chiếu khi đã kết luận đồng ý hoặc không đồng ý.")
+    def recommendation_for_conclusion(self):
+        if self.verdict != "uncertain" and self.humanRecommendation is None:
+            raise ValueError("Cần chọn kết luận sàng lọc khi đã kết luận đồng ý hoặc không đồng ý.")
         return self
 
 
@@ -145,25 +142,24 @@ EvidenceText = Annotated[str, Field(min_length=1, max_length=2000)]
 SkillText = Annotated[str, Field(min_length=1, max_length=120)]
 
 
-class Criterion(AIOutput):
-    score: float = Field(ge=0, le=100)
-    evidence: list[EvidenceText] = Field(max_length=10)
-    missing: list[EvidenceText] = Field(max_length=10)
-    explanation: str = Field(min_length=1, max_length=2000)
-
-
 class RequirementMatch(AIOutput):
     requirementId: str = Field(min_length=1, max_length=64)
-    status: Literal["met", "partial", "not_evidenced", "contradicted"]
     evidence: list[EvidenceText] = Field(max_length=3)
-    explanation: str = Field(min_length=1, max_length=1000)
     missing: list[EvidenceText] = Field(max_length=3)
+    explanation: str = Field(min_length=1, max_length=1000)
+    status: Literal["met", "partial", "not_evidenced", "contradicted"]
+
+
+class InterviewQuestion(AIOutput):
+    requirementId: str = Field(default="", max_length=64)
+    question: str = Field(min_length=5, max_length=500)
+    purpose: str = Field(min_length=5, max_length=500)
 
 
 class AIResult(AIOutput):
-    skills: Criterion
-    experience: Criterion
-    projects: Criterion
     extractedSkills: list[SkillText] = Field(max_length=100)
+    requirementMatches: list[RequirementMatch] = Field(min_length=1, max_length=15)
+    strengths: list[EvidenceText] = Field(max_length=5)
+    concerns: list[EvidenceText] = Field(max_length=5)
+    interviewQuestions: list[InterviewQuestion] = Field(max_length=5)
     summary: str = Field(min_length=1, max_length=3000)
-    requirementMatches: list[RequirementMatch] = Field(default_factory=list, max_length=15)

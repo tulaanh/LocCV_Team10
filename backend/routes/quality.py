@@ -8,6 +8,7 @@ from ..auth import recruiter
 from ..database import get_db
 from ..models import Analysis, AnalysisReview, Application, CV, now
 from ..presenters import timestamp
+from ..rubric import RECOMMENDATIONS
 from ..schemas import ReviewInput
 from .jobs import owned_job
 
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api")
 
 
 def review_data(review):
-    return {"verdict": review.verdict, "humanScore": review.human_score,
+    return {"verdict": review.verdict, "humanRecommendation": review.human_recommendation,
             "note": review.note, "updatedAt": timestamp(review.updated_at)} if review else None
 
 
@@ -46,7 +47,7 @@ def save_review(analysis_id: str, body: ReviewInput, user=Depends(recruiter), db
         review = AnalysisReview(analysis_id=analysis_id)
         db.add(review)
     review.reviewer_id, review.verdict = user.id, body.verdict
-    review.human_score, review.note, review.updated_at = body.humanScore, body.note, now()
+    review.human_recommendation, review.human_score, review.note, review.updated_at = body.humanRecommendation, None, body.note, now()
     try:
         db.commit()
     except IntegrityError:
@@ -67,11 +68,15 @@ def insights(job_id: str, request: Request, user=Depends(recruiter), db=Depends(
                Analysis.model == request.app.state.settings.analysis_model,
                Analysis.prompt_version == PROMPT_VERSION, Analysis.status == "completed"]
     completed = db.scalar(select(func.count()).select_from(Analysis).where(*current))
-    rows = db.execute(select(Analysis.score, AnalysisReview.human_score, AnalysisReview.verdict)
+    rec_grouped = dict(db.execute(select(Analysis.recommendation, func.count()).where(*current).group_by(Analysis.recommendation)).all())
+    recommendations = {rec: rec_grouped.get(rec, 0) for rec in RECOMMENDATIONS}
+    rows = db.execute(select(Analysis.recommendation, AnalysisReview.human_recommendation, AnalysisReview.verdict)
                       .join(AnalysisReview, Analysis.id == AnalysisReview.analysis_id).where(*current)).all()
-    scored = [(a, b) for a, b, _ in rows if a is not None and b is not None]
+    agreed = sum(verdict == "agree" for _, _, verdict in rows)
+    disagreements = sum(verdict == "disagree" for _, _, verdict in rows)
+    uncertain = sum(verdict == "uncertain" for _, _, verdict in rows)
+    decided = agreed + disagreements
     return {"total": sum(statuses.values()), "statuses": statuses, "manualOnly": manual,
-            "completed": completed, "reviewed": len(rows),
-            "scoredReviews": len(scored),
-            "meanAbsoluteError": round(sum(abs(a - b) for a, b in scored) / len(scored), 2) if scored else None,
-            "disagreements": sum(verdict == "disagree" for _, _, verdict in rows)}
+            "completed": completed, "recommendations": recommendations,
+            "reviewed": len(rows), "agreed": agreed, "disagreements": disagreements, "uncertain": uncertain,
+            "agreementRate": round(agreed * 100 / decided, 1) if decided else None}

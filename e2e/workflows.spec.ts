@@ -172,17 +172,17 @@ test('recruiter creates a job, imports a mixed batch, reviews scores and exports
   await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
   await expect(page.getByText('Đã lưu CV. Hệ thống sẽ tự gửi nội dung cho AI đánh giá.')).toBeVisible();
-  await expect(page.getByRole('row', {name: /Ứng viên nhập text.*85/})).toBeVisible({timeout: 20_000});
-  await expect(page.locator('tbody tr').first()).toContainText('85', {timeout: 20_000});
-  await page.getByRole('button', {name: 'Xem giải thích'}).first().click();
-  await expect(page.getByRole('dialog')).toContainText('Bằng chứng trong CV');
+  await expect(page.getByRole('row', {name: /Ứng viên nhập text.*Đề xuất phỏng vấn/})).toBeVisible({timeout: 20_000});
+  await expect(page.locator('tbody tr').first()).toContainText('Đề xuất phỏng vấn', {timeout: 20_000});
+  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).first().click();
+  await expect(page.getByRole('dialog')).toContainText('Điểm mạnh nổi bật');
   await page.getByText('Xem CV và yêu cầu dùng để đánh giá', {exact: true}).click();
   await expect(page.locator('.cv-source')).toBeVisible();
   await page.getByRole('radio', {name: 'Không đồng ý với đánh giá', exact: true}).check();
-  await page.getByLabel('Điểm đối chiếu của bạn').fill('70');
+  await page.getByRole('radio', {name: /Cân nhắc · Cần làm rõ/}).check();
   await page.getByLabel('Cơ sở đối chiếu').fill('Cần xác minh thêm bằng chứng kinh nghiệm trong CV gốc.');
   await page.getByRole('button', {name: 'Lưu đối chiếu', exact: true}).click();
-  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Đã lưu đối chiếu. Điểm AI được giữ nguyên.');
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Đã lưu đối chiếu. Đề xuất của AI được giữ nguyên.');
   await page.screenshot({path: 'artifacts/ai-verification.png'});
   await page.getByRole('button', {name: 'Đóng cửa sổ'}).click();
   await page.getByRole('combobox', {name: 'Trạng thái imported.docx'}).click();
@@ -247,11 +247,11 @@ test('candidate can upload a PDF consisting only of an image', async ({page}) =>
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('AI guide explains scoring and verification on mobile', async ({page}) => {
+test('AI guide explains screening and verification on mobile', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/#/ai-guide');
-  await expect(page.getByRole('heading', {name: 'AI có căn cứ. Quyết định có con người.'})).toBeVisible();
-  await expect(page.getByText('65 / 100', {exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'AI trích bằng chứng. Quyết định thuộc về HR.'})).toBeVisible();
+  await expect(page.getByText('Cân nhắc · Cần làm rõ', {exact: true}).first()).toBeVisible();
   await page.getByText('Công cụ đối chiếu kỹ năng trên trang tìm việc có dùng AI không?', {exact: true}).click();
   await expect(page.getByText(/chuẩn hóa tên kỹ năng và đối chiếu từ khóa/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -276,64 +276,57 @@ test('recruiter confirms requirement rubric and sees deterministic matching', as
   await expect(category).toHaveAttribute('aria-expanded', 'false');
   await dialog.getByLabel('Mô tả công việc').fill('Build React applications and test components.');
   await dialog.getByLabel('Yêu cầu ứng viên (mỗi dòng một mục)').fill('Có kinh nghiệm làm ứng dụng React');
-  await dialog.getByRole('button', {name: '+ Thêm yêu cầu rubric'}).click();
-  await dialog.getByRole('combobox', {name: 'Nhóm yêu cầu 1', exact: true}).click();
+  await dialog.getByRole('button', {name: '+ Thêm tiêu chí sàng lọc'}).click();
+  await dialog.getByRole('combobox', {name: 'Nhóm tiêu chí 1', exact: true}).click();
   await expect(page.getByRole('option', {name: 'Kinh nghiệm', exact: true})).toContainText('Thời gian, vai trò');
   await page.screenshot({path: 'artifacts/custom-choice-menu.png'});
   await page.getByRole('option', {name: 'Kỹ năng', exact: true}).click();
-  await dialog.getByLabel('Nội dung yêu cầu 1', {exact: true}).fill('Thực hành React');
-  await dialog.getByLabel('Trọng số yêu cầu 1 (%)', {exact: true}).fill('100');
+  await dialog.getByLabel('Nội dung tiêu chí 1', {exact: true}).fill('Thực hành React');
   await dialog.getByLabel('Đáp ứng đầy đủ khi 1', {exact: true}).fill('Có công việc phát triển ứng dụng React cụ thể.');
   await dialog.getByLabel('Đáp ứng một phần khi 1', {exact: true}).fill('Chỉ có kiến thức React, chưa có dự án thực tế.');
-  await dialog.getByRole('checkbox', {name: /Tôi xác nhận rubric/}).check();
+  await dialog.getByRole('checkbox', {name: /Tôi xác nhận bộ tiêu chí/}).check();
   await dialog.getByRole('button', {name: 'Lưu tin tuyển dụng'}).click();
   await expect(dialog).not.toBeVisible();
   await page.getByRole('button', {name: /Rubric React E2E/}).click();
-  await expect(page.getByText('Rubric đã xác nhận · 1 yêu cầu · trọng số tổng 100%')).toBeVisible();
+  await expect(page.getByText('Bộ tiêu chí HR đã xác nhận · 1 tiêu chí (1 bắt buộc, 0 ưu tiên)')).toBeVisible();
   await page.getByLabel('Tên ứng viên', {exact: true}).fill('CV rubric fixture');
   await page.getByLabel('Nội dung CV', {exact: false}).fill('Built React applications with TypeScript and component tests for three years.');
   await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
-  await expect(page.getByRole('row', {name: /CV rubric fixture.*100/})).toBeVisible({timeout: 20000});
-  await page.getByRole('button', {name: 'Xem giải thích'}).click();
-  await expect(dialog.getByRole('heading', {name: 'Bằng chứng quyết định mức đáp ứng'})).toBeVisible();
+  await expect(page.getByRole('row', {name: /CV rubric fixture.*Đề xuất phỏng vấn/})).toBeVisible({timeout: 20000});
+  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).click();
+  await expect(dialog.getByRole('heading', {name: 'Đối chiếu bằng chứng từng yêu cầu'})).toBeVisible();
   await expect(dialog.locator('.requirement-result')).toContainText('Thực hành React');
   await expect(dialog.locator('.requirement-result')).toContainText('Đáp ứng');
   await dialog.locator('.requirement-result').scrollIntoViewIfNeeded();
   await page.screenshot({path: 'artifacts/rubric-matching.png'});
   await page.getByRole('button', {name: 'Đóng cửa sổ'}).click();
   await page.locator('.selector-item.selected').getByRole('button', {name: 'Sửa tin'}).click();
-  const confirmed = dialog.getByRole('checkbox', {name: /Tôi xác nhận rubric/});
+  const confirmed = dialog.getByRole('checkbox', {name: /Tôi xác nhận bộ tiêu chí/});
   await expect(confirmed).toBeChecked();
   await dialog.getByLabel('Yêu cầu ứng viên (mỗi dòng một mục)').fill('React và kiểm thử ứng dụng');
   await expect(confirmed).not.toBeChecked();
 });
 
-test('mobile human review connects verdict with optional score and persists it', async ({page}) => {
+test('mobile human review connects verdict with optional recommendation and persists it', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await login(page, 'recruiter');
   await page.goto('/#/recruiter');
   await page.getByRole('button', {name: /Rubric React E2E/}).click();
-  await page.getByRole('button', {name: 'Xem giải thích'}).click();
+  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('radio', {name: 'Cần xác minh thêm', exact: true}).check();
-  const score = dialog.getByLabel('Điểm đối chiếu của bạn (0–100)', {exact: true});
-  await expect(score).not.toHaveAttribute('required');
-  await score.fill('');
   await dialog.getByLabel('Cơ sở đối chiếu', {exact: true}).fill('Cần xác minh lại thời gian làm React và trách nhiệm trong dự án.');
   const saved = page.waitForResponse(response => response.url().endsWith('/review') && response.request().method() === 'PUT');
   await dialog.getByRole('button', {name: 'Lưu đối chiếu', exact: true}).click();
-  expect((await saved).request().postDataJSON().humanScore).toBeNull();
+  expect((await saved).request().postDataJSON().humanRecommendation).toBeNull();
   await expect(dialog.getByRole('status')).toContainText('Đã lưu đối chiếu');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await dialog.getByRole('radio', {name: 'Đồng ý với đánh giá', exact: true}).check();
-  await expect(score).toHaveAttribute('required');
   await dialog.getByRole('radio', {name: 'Cần xác minh thêm', exact: true}).scrollIntoViewIfNeeded();
   await page.screenshot({path: 'artifacts/review-cards-mobile.png'});
   await page.getByRole('button', {name: 'Đóng cửa sổ'}).click();
-  await page.getByRole('button', {name: 'Xem giải thích'}).click();
+  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).click();
   await expect(dialog.getByRole('radio', {name: 'Cần xác minh thêm', exact: true})).toBeChecked();
-  await expect(dialog.getByLabel('Điểm đối chiếu của bạn (0–100)', {exact: true})).toHaveValue('');
 });
 
 test('recruiter profile manages a complete public company without candidate CV controls', async ({page}) => {

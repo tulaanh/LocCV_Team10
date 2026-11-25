@@ -29,6 +29,8 @@ class Settings:
     ai_timeout: float = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
     ai_interval: float = float(os.getenv("AI_REQUEST_INTERVAL_SECONDS", "12"))
     ai_daily_limit: int = int(os.getenv("AI_MAX_REQUESTS_PER_DAY", "20"))
+    ai_temperature: float = float(os.getenv("AI_TEMPERATURE", "0"))
+    ai_consensus_runs: int = int(os.getenv("AI_CONSENSUS_RUNS", "1"))
     worker_enabled: bool = os.getenv("WORKER_ENABLED", "true").lower() == "true"
 
     @property
@@ -68,5 +70,8 @@ class Settings:
             if not all((self.supabase_url, self.supabase_anon_key, self.supabase_service_role_key, self.ai_configured)):
                 raise RuntimeError("Missing Supabase/AI production configuration.")
         if (not math.isfinite(self.ai_interval) or not math.isfinite(self.ai_timeout)
+                or not math.isfinite(self.ai_temperature) or not (0 <= self.ai_temperature <= 2)
+                or isinstance(self.ai_consensus_runs, bool) or not isinstance(self.ai_consensus_runs, int)
+                or not (1 <= self.ai_consensus_runs <= 5)
                 or self.ai_daily_limit < 1 or self.ai_interval < 0 or self.ai_timeout <= 0):
             raise RuntimeError("Invalid AI limits.")
