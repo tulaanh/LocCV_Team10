@@ -59,6 +59,16 @@ async function responseFor(path: string, init: RequestInit = {}) {
     headers.set("Content-Type", "application/json");
   const response = await fetch(`/api${path}`, { ...init, headers });
   if (!response.ok) {
+    if (response.status === 401 && client && data.session) {
+      try {
+        const { data: current } = await client.auth.getSession();
+        if (current.session?.access_token === data.session.access_token) {
+          await client.auth.signOut({ scope: "local" });
+        }
+      } catch {
+        // Keep the original response available if session cleanup encounters an error.
+      }
+    }
     const body = await response.json().catch(() => null);
     const detail = body?.detail;
     const message =

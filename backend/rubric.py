@@ -16,6 +16,13 @@ def _get(obj, key, default=None):
     return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
 
 
+def requirement_rules(text: str) -> tuple[str, str]:
+    return (
+        f"CV có bằng chứng cụ thể đáp ứng yêu cầu: {text}",
+        f"CV có đề cập liên quan đến '{text}' nhưng chưa rõ thời gian, phạm vi hoặc mức độ thực hành.",
+    )
+
+
 def derive_criteria(job) -> tuple[list[dict], str]:
     """Return normalized HR criteria: recruiter-confirmed rubric or deterministic JD-derived list."""
     rubric = _get(job, "rubric") or []
@@ -39,13 +46,14 @@ def derive_criteria(job) -> tuple[list[dict], str]:
 
     items: list[dict] = []
     for index, line in enumerate(requirements[:10], start=1):
+        full, partial = requirement_rules(line)
         items.append({
             "id": f"REQ-{index}",
             "text": line,
             "category": "general",
             "importance": "required",
-            "full": f"CV có bằng chứng cụ thể đáp ứng yêu cầu: {line}",
-            "partial": f"CV có đề cập liên quan đến '{line}' nhưng chưa rõ thời gian, phạm vi hoặc mức độ thực hành.",
+            "full": full,
+            "partial": partial,
         })
 
     joined_req = " ".join(requirements).casefold()

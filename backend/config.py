@@ -32,6 +32,8 @@ class Settings:
     ai_temperature: float = float(os.getenv("AI_TEMPERATURE", "0"))
     ai_consensus_runs: int = int(os.getenv("AI_CONSENSUS_RUNS", "1"))
     worker_enabled: bool = os.getenv("WORKER_ENABLED", "true").lower() == "true"
+    criteria_model_dir: Path = Path(os.getenv("CRITERIA_MODEL_DIR") or ROOT / "artifacts" / "criteria-model")
+    criteria_min_similarity: float = float(os.getenv("CRITERIA_MIN_SIMILARITY", "0.80"))
 
     @property
     def ai_model(self):
@@ -52,6 +54,8 @@ class Settings:
         return self.gemini_model
 
     def validate(self):
+        if not 0 <= self.criteria_min_similarity < 1:
+            raise RuntimeError("CRITERIA_MIN_SIMILARITY must be between 0 (inclusive) and 1 (exclusive).")
         if self.ai_provider not in ("gemini", "nine_router"):
             raise RuntimeError("AI_PROVIDER must be gemini or nine_router.")
         if self.ai_provider == "nine_router":

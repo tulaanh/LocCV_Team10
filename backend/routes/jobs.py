@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, or_, select
 
 from ..ai import job_snapshot
 from ..auth import recruiter
+from ..criteria import CriteriaUnavailable, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
-from ..models import Company, Job
+from ..models import Company, CriterionSuggestionIndex, Job
 from ..presenters import job_data, paginate, paginate_jobs, company_data
-from ..schemas import JobInput
+from ..schemas import CriterionSuggestionInput, CriterionSuggestionResult, JobInput, SkillSuggestionInput, SkillSuggestionResult
 
 router = APIRouter(prefix="/api")
 
@@ -56,6 +57,25 @@ def recruiter_overview(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=
 @router.get("/me/jobs/{job_id}")
 def my_job(job_id: str, user=Depends(recruiter), db=Depends(get_db)):
     return job_data(owned_job(db, job_id, user), db)
+
+
+@router.post("/me/criteria-suggestions", response_model=CriterionSuggestionResult, dependencies=[Depends(recruiter)])
+def criteria_suggestions(body: CriterionSuggestionInput, request: Request, db=Depends(get_db)):
+    index = db.get(CriterionSuggestionIndex, text_key(body.category))
+    try:
+        return suggest_criteria(index, body, request.app.state.criteria_embedder,
+                                request.app.state.settings.criteria_min_similarity)
+    except CriteriaUnavailable:
+        raise HTTPException(503, "Tạm thời chưa thể gợi ý tiêu chí. Vui lòng thử lại.") from None
+
+
+@router.post("/me/skill-suggestions", response_model=SkillSuggestionResult, dependencies=[Depends(recruiter)])
+def skill_suggestions(body: SkillSuggestionInput, request: Request, db=Depends(get_db)):
+    indexes = db.scalars(select(CriterionSuggestionIndex)).all()
+    try:
+        return suggest_skills(indexes, body.description, request.app.state.criteria_embedder)
+    except CriteriaUnavailable:
+        raise HTTPException(503, "Tạm thời chưa thể gợi ý kỹ năng. Vui lòng thử lại.") from None
 
 
 @router.get("/jobs/{job_id}")

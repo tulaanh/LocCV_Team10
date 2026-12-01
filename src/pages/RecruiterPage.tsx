@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorNotice, Loading, Modal, Pager } from "../components/Common";
 import { AIVerification, RecruitmentInsights } from "../components/AIQuality";
 import { RubricEditor } from "../components/RubricEditor";
+import { CriterionSuggestions } from "../components/CriterionSuggestions";
+import { SkillSuggestionStep } from "../components/SkillSuggestionStep";
 import { RequirementResults } from "../components/RequirementResults";
 import { ChoiceSelect } from "../components/Choices";
 import { CompanyEditor } from "../components/CompanyEditor";
@@ -43,6 +45,16 @@ const emptyJob: JobInput = {
   isOpen: true,
 };
 
+const postingModeLabels = {
+  traditional: "Đăng tin truyền thống",
+  ai: "Đăng tin có AI",
+};
+type PostingMode = keyof typeof postingModeLabels;
+type JobEditor =
+  | { kind: "choose" }
+  | { kind: "create"; mode: PostingMode }
+  | { kind: "edit"; job: Job };
+
 export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJobId?: string; focusedApplicationId?: string }) {
   const [company, setCompany] = useState<Company | null>(null),
     [jobs, setJobs] = useState<Page<Job> | null>(null);
@@ -50,7 +62,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
     [version, setVersion] = useState(0),
     [selected, setSelected] = useState<Job | null>(null);
   const [error, setError] = useState(""),
-    [editing, setEditing] = useState<Job | "new" | null>(null),
+    [editing, setEditing] = useState<JobEditor | null>(null),
     [showCompany, setShowCompany] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -99,7 +111,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
           <button
             className="primary"
             disabled={!jobs}
-            onClick={() => (company ? setEditing("new") : setShowCompany(true))}
+            onClick={() => (company ? setEditing({ kind: "choose" }) : setShowCompany(true))}
           >
             + Đăng tin
           </button>
@@ -141,7 +153,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
                     <div className="button-row">
                       <button
                         className="text-button"
-                        onClick={() => setEditing(job)}
+                        onClick={() => setEditing({ kind: "edit", job })}
                       >
                         Sửa tin
                       </button>
@@ -194,15 +206,34 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
           />
         </Modal>
       )}
-      {editing && (
+      {editing?.kind === "choose" && (
+        <Modal title="Chọn cách đăng tin" onClose={() => setEditing(null)}>
+          <div className="choice-card-grid">
+            <button type="button" className="posting-mode-option"
+              aria-labelledby="posting-traditional-label" aria-describedby="posting-traditional-description"
+              onClick={() => setEditing({ kind: "create", mode: "traditional" })}>
+              <strong id="posting-traditional-label">{postingModeLabels.traditional}</strong>
+              <span id="posting-traditional-description">Tự nhập thông tin công việc và bộ tiêu chí sàng lọc.</span>
+            </button>
+            <button type="button" className="posting-mode-option"
+              aria-labelledby="posting-ai-label" aria-describedby="posting-ai-description"
+              onClick={() => setEditing({ kind: "create", mode: "ai" })}>
+              <strong id="posting-ai-label">{postingModeLabels.ai}</strong>
+              <span id="posting-ai-description">Nhập mô tả công việc và chọn kỹ năng do AI gợi ý.</span>
+            </button>
+          </div>
+        </Modal>
+      )}
+      {editing && editing.kind !== "choose" && (
         <Modal
-          title={
-            editing === "new" ? "Đăng tin tuyển dụng" : "Sửa tin tuyển dụng"
-          }
+          key={editing.kind === "create" ? editing.mode : editing.job.id}
+          title={editing.kind === "create" ? postingModeLabels[editing.mode] : "Sửa tin tuyển dụng"}
           onClose={() => setEditing(null)}
+          wide={editing.kind === "create" && editing.mode === "ai"}
         >
           <JobForm
-            initial={editing === "new" ? null : editing}
+            initial={editing.kind === "edit" ? editing.job : null}
+            postingMode={editing.kind === "create" ? editing.mode : undefined}
             onDone={() => {
               setEditing(null);
               setVersion((value) => value + 1);
@@ -216,9 +247,11 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
 
 function JobForm({
   initial,
+  postingMode,
   onDone,
 }: {
   initial: Job | null;
+  postingMode?: PostingMode;
   onDone: () => void;
 }) {
   const [draft, setDraft] = useState<JobInput>(initial || emptyJob);
@@ -228,6 +261,17 @@ function JobForm({
     [skills, setSkills] = useState(draft.skills.join(", "));
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const descriptionOnly = postingMode === "ai" && !showDetails;
+  const rubric = draft.rubric ?? [];
+  const criteriaContext = {
+    title: draft.title,
+    category: draft.category,
+    description: lines(description),
+    requirements: lines(requirements),
+    skills: skills === draft.skills.join(", ") ? draft.skills : skills.split(",").map((value) => value.trim()).filter(Boolean),
+    experience: draft.experience,
+  };
   function field(key: keyof JobInput, value: unknown) {
     setDraft((previous) => ({ ...previous, [key]: value, rubricConfirmed: false }));
   }
@@ -236,21 +280,13 @@ function JobForm({
     setError("");
     // Select fields explicitly: Job details include read-only server properties.
     const body: JobInput = {
-      title: draft.title,
-      category: draft.category,
+      ...criteriaContext,
       location: draft.location,
       salary: draft.salary,
-      description: lines(description),
-      requirements: lines(requirements),
       benefits: lines(benefits),
-      skills: skills
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
-      experience: draft.experience,
       workingHours: draft.workingHours,
       isOpen: draft.isOpen,
-      rubric: draft.rubric || [],
+      rubric,
       rubricConfirmed: !!draft.rubricConfirmed,
     };
     setBusy(true);
@@ -266,6 +302,34 @@ function JobForm({
       setBusy(false);
     }
   }
+  if (descriptionOnly) {
+    return (
+      <SkillSuggestionStep
+        description={description}
+        onDescriptionChange={setDescription}
+        onContinue={(items) => {
+          const selectedSkills = items.map(({ skillName }) => skillName);
+          const selectedCriteria = items.map(({ criterion }) => ({ ...criterion, id: crypto.randomUUID() }));
+          setSkills(selectedSkills.join(", "));
+          setDraft((previous) => ({ ...previous, skills: selectedSkills, rubric: selectedCriteria, rubricConfirmed: false }));
+          setShowDetails(true);
+        }}
+      />
+    );
+  }
+  const suggestions = initial ? (
+    <CriterionSuggestions
+      key={JSON.stringify(criteriaContext)}
+      context={criteriaContext}
+      rubric={rubric}
+      disabled={busy}
+      onAdd={(criterion) => setDraft((previous) => {
+        const items = previous.rubric ?? [];
+        if (items.length >= 15) return previous;
+        return { ...previous, rubric: [...items, criterion], rubricConfirmed: false };
+      })}
+    />
+  ) : undefined;
   return (
     <form className="stack-form" onSubmit={submit}>
       {initial && (
@@ -278,6 +342,7 @@ function JobForm({
         Vị trí tuyển dụng
         <input
           required
+          autoFocus={postingMode === "ai"}
           minLength={3}
           maxLength={200}
           value={draft.title}
@@ -351,7 +416,13 @@ function JobForm({
           onChange={(event) => setBenefits(event.target.value)}
         />
       </label>
-      <RubricEditor value={draft.rubric || []} confirmed={!!draft.rubricConfirmed} requirements={lines(requirements)} onChange={(rubric, rubricConfirmed) => setDraft(previous => ({ ...previous, rubric, rubricConfirmed }))} />
+      <RubricEditor
+        value={rubric}
+        confirmed={!!draft.rubricConfirmed}
+        requirements={criteriaContext.requirements}
+        suggestions={suggestions}
+        onChange={(items, rubricConfirmed) => setDraft(previous => ({ ...previous, rubric: items, rubricConfirmed }))}
+      />
       <label className="check-row">
         <input
           type="checkbox"

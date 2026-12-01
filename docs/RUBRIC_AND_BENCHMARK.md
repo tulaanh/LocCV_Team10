@@ -1,5 +1,45 @@
 # Rubric và kiểm định matching CV JD
 
+## Gợi ý kỹ năng khi đăng tin
+
+Trong **Quản lý tuyển dụng**, bấm **+ Đăng tin** rồi chọn **Đăng tin có AI**. Nhập **Mô tả công việc** và bấm **Xem gợi ý** để thấy hai danh sách. Cột đầu xếp theo độ tương đồng, cột sau xếp theo tần suất trong tối đa 20 JD gần nhất có mô tả trong nguồn đã nạp. Chọn kỹ năng và bấm **Tiếp tục** để điền mục Kỹ năng và tiêu chí sàng lọc, sau đó xem lại và xác nhận trước khi lưu. Khi sửa tin, nút **Gợi ý tiêu chí** trong bộ tiêu chí sàng lọc xếp hạng theo 70% độ tương đồng và 30% tần suất cùng ngành.
+
+Chuẩn bị nguồn được phép dùng chung cho nhà tuyển dụng dưới dạng JSON UTF-8. Dùng tên ngành như trên form, mã JD duy nhất và một mã chung cho cùng một tiêu chí.
+
+```json
+{
+  "criteria": [
+    {
+      "id": "react",
+      "text": "Xây dựng giao diện với React",
+      "skillName": "React",
+      "category": "skills",
+      "full": "CV nêu dự án React và phần giao diện ứng viên trực tiếp triển khai.",
+      "partial": "CV nhắc đến React nhưng chưa mô tả phần việc cụ thể."
+    }
+  ],
+  "jobs": [
+    {"id": "jd-001", "category": "Công nghệ thông tin", "title": "Frontend React", "description": ["Xây dựng các thành phần giao diện với React."], "criterionIds": ["react"]},
+    {"id": "jd-002", "category": "Công nghệ thông tin", "description": ["Triển khai và kiểm tra giao diện web."], "criterionIds": []}
+  ]
+}
+```
+
+`category` của tiêu chí nhận `skills`, `experience`, `projects` hoặc `general`. Hai danh sách khi đăng tin lấy các mục `skills` và dùng `skillName` làm tên hiển thị, với `text` làm tên mặc định cho nguồn cũ. Mỗi kỹ năng dùng một mã chung. JD cần có `description` để được đưa vào nhóm tin tương tự. Có thể bỏ `full` và `partial` để dùng quy tắc nháp. Nếu bỏ `importance`, mục gợi ý có mức **Ưu tiên**. Với nguồn minh họa trên, React xuất hiện ở 1/2 tin. Mỗi JD được tính một lần trong mẫu số, kể cả khi chưa gắn tiêu chí.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m backend.criteria download-model
+.\.venv\Scripts\python.exe -m backend.criteria import "D:\DuLieu\criteria-corpus.json"
+```
+
+Lệnh `import` thay toàn bộ bộ dữ liệu gợi ý trong cơ sở dữ liệu của `DATABASE_URL`. Tiêu chí đã lưu trên từng tin nằm trong rubric của tin. Với Docker, đặt đối số khi build `INCLUDE_CRITERIA_MODEL=true`. Trên Render, có thể cấu hình cùng tên trong biến môi trường để đưa tệp mô hình vào image. [Tài liệu Docker trên Render](https://render.com/docs/docker#environment-variable-translation)
+
+Khi có nguồn thật, dùng một tập JD tiếng Việt độc lập đã được HR gắn nhãn để đo Precision@5 và tỷ lệ JD nhận được gợi ý, so với cách chỉ xếp theo tần suất. Dùng `CRITERIA_MIN_SIMILARITY` để hiệu chỉnh ngưỡng khởi đầu 0,80. Đo bộ nhớ và thời gian phản hồi trên môi trường chạy thực tế trước khi mở cho HR.
+
+## Đối chiếu CV theo rubric
+
 Cập nhật ngày 12/11/2026. Đây là hướng dẫn sử dụng bản cv-match-v3. Báo cáo/PDF ngày 11/11 mô tả bản trước khi có rubric theo từng yêu cầu; ba điểm AI thật trong báo cáo cũ không được coi là kết quả đo của v3.
 
 ## 1 Dùng trên website

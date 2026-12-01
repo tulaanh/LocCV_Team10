@@ -133,10 +133,12 @@ export function Modal({
   title,
   onClose,
   children,
+  wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  wide?: boolean;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -191,7 +193,7 @@ export function Modal({
       }}
     >
       <div
-        className="apply-dialog"
+        className={wide ? "apply-dialog apply-dialog-wide" : "apply-dialog"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"

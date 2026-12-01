@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ScreeningCriterion } from "../types";
 import { ChoiceSelect } from "./Choices";
 
@@ -12,11 +13,13 @@ export function RubricEditor({
   value,
   confirmed,
   requirements,
+  suggestions,
   onChange,
 }: {
   value: ScreeningCriterion[];
   confirmed: boolean;
   requirements: string[];
+  suggestions?: ReactNode;
   onChange: (value: ScreeningCriterion[], confirmed: boolean) => void;
 }) {
   function update(index: number, patch: Partial<ScreeningCriterion>) {
@@ -81,6 +84,7 @@ export function RubricEditor({
           </button>
         )}
       </div>
+      {suggestions}
       {value.map((row, index) => (
         <section className="rubric-row" key={row.id}>
           <div className="panel-heading">

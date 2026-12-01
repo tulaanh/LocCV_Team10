@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { api, authClient, publicConfig } from "./lib/api";
+import { api, ApiError, authClient, publicConfig } from "./lib/api";
 import type { User } from "./types";
 
 type Auth = {
@@ -81,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (alive) setUser(next);
       })
       .catch((reason) => {
-        if (alive) setError(reason.message);
+        if (alive && !(reason instanceof ApiError && reason.status === 401)) setError(reason.message);
       })
       .finally(() => {
         if (alive) setLoading(false);

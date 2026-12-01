@@ -60,11 +60,15 @@ class Weights(Input):
         return self
 
 
+CriterionId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+CriterionImportance = Literal["required", "preferred"]
+
+
 class RubricRequirement(Input):
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    id: CriterionId
     text: str = Field(min_length=3, max_length=1000)
     category: Literal["skills", "experience", "projects", "general"] = "skills"
-    importance: Literal["required", "preferred"] = "required"
+    importance: CriterionImportance = "required"
     full: str = Field(min_length=10, max_length=1000)
     partial: str = Field(min_length=10, max_length=1000)
 
@@ -96,6 +100,48 @@ class JobInput(Input):
             if any(not value.strip() or len(value) > 2000 for value in values):
                 raise ValueError("Mỗi mục phải có nội dung và tối đa 2000 ký tự.")
         return self
+
+
+JDLine = Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class CriterionSuggestionInput(Input):
+    category: str = Field(min_length=1, max_length=120)
+    description: list[JDLine] = Field(min_length=1, max_length=30)
+    title: str = Field(default="", max_length=200)
+    requirements: list[JDLine] = Field(default_factory=list, max_length=30)
+    skills: list[JDLine] = Field(default_factory=list, max_length=50)
+    experience: str = Field(default="", max_length=500)
+    existingTexts: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=15)
+
+
+class CriterionSuggestion(RubricRequirement):
+    similarity: float = Field(ge=0, le=1)
+    jobCount: int = Field(ge=1)
+
+
+class CriterionSuggestionResult(BaseModel):
+    status: Literal["ok", "no_data", "no_matches"]
+    totalJobs: int = 0
+    items: list[CriterionSuggestion] = Field(default_factory=list)
+
+
+class SkillSuggestionInput(Input):
+    description: list[JDLine] = Field(min_length=1, max_length=30)
+
+
+class SkillSuggestion(BaseModel):
+    criterion: RubricRequirement
+    skillName: str
+    similarity: float = Field(ge=-1, le=1)
+    totalJobCount: int = Field(ge=1)
+    similarJobCount: int = Field(ge=0)
+
+
+class SkillSuggestionResult(BaseModel):
+    semantic: list[SkillSuggestion] = Field(default_factory=list)
+    popular: list[SkillSuggestion] = Field(default_factory=list)
+    similarJobs: int = Field(default=0, ge=0)
 
 
 class ApplicationInput(Input):

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -57,6 +57,17 @@ class Job(Base):
     revision: Mapped[int] = mapped_column(Integer, default=1)
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CriterionSuggestionIndex(Base):
+    __tablename__ = "criterion_suggestion_indexes"
+    industry: Mapped[str] = mapped_column(String(240), primary_key=True)
+    total_jobs: Mapped[int] = mapped_column(Integer)
+    model_version: Mapped[str] = mapped_column(String(120))
+    items: Mapped[list] = mapped_column(JSON)
+    vectors: Mapped[bytes] = mapped_column(LargeBinary)
+    job_items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    job_vectors: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class CV(Base):

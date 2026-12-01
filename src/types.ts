@@ -32,6 +32,27 @@ export type ScreeningCriterion = {
   partial: string;
 };
 export type RubricRequirement = ScreeningCriterion;
+export type CriterionSuggestion = ScreeningCriterion & {
+  similarity: number;
+  jobCount: number;
+};
+export type CriterionSuggestionResult = {
+  status: "ok" | "no_data" | "no_matches";
+  totalJobs: number;
+  items: CriterionSuggestion[];
+};
+export type SkillSuggestion = {
+  criterion: ScreeningCriterion;
+  skillName: string;
+  similarity: number;
+  totalJobCount: number;
+  similarJobCount: number;
+};
+export type SkillSuggestionResult = {
+  semantic: SkillSuggestion[];
+  popular: SkillSuggestion[];
+  similarJobs: number;
+};
 export type RequirementMatch = {
   requirementId: string;
   status: "met" | "partial" | "not_evidenced" | "contradicted";
@@ -87,6 +108,9 @@ export type JobInput = Omit<
   Job,
   "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt" | "weights" | "criteria" | "criteriaSource"
 > & { weights?: Weights };
+export type CriterionSuggestionContext = Pick<JobInput,
+  "category" | "title" | "description" | "requirements" | "skills" | "experience"
+>;
 export type Page<T> = {
   items: T[];
   total: number;

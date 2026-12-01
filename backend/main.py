@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from .ai import AnalysisWorker, make_analyzer, reserve_ai_request
 from .config import ROOT, Settings
+from .criterion_embeddings import CriterionEmbedder
 from .database import make_database
 from .files import SupabaseStorage
 from .middleware import BodyLimitMiddleware
@@ -47,6 +48,7 @@ def create_app(settings=None):
     app.state.service_http = service_http
     app.state.storage = SupabaseStorage(settings, client=service_http)
     app.state.analyzer = make_analyzer(settings, lambda: reserve_ai_request(sessions, settings))
+    app.state.criteria_embedder = CriterionEmbedder(settings.criteria_model_dir)
 
     @app.middleware("http")
     async def request_limits(request: Request, call_next):

@@ -14,6 +14,8 @@ COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend ./backend
 COPY alembic.ini ./
+ARG INCLUDE_CRITERIA_MODEL=false
+RUN if [ "$INCLUDE_CRITERIA_MODEL" = "true" ]; then python -m backend.criteria download-model; fi
 COPY --from=frontend /app/dist ./dist
 RUN useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser
