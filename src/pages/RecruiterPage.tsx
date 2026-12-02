@@ -261,8 +261,8 @@ function JobForm({
     [skills, setSkills] = useState(draft.skills.join(", "));
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
-  const descriptionOnly = postingMode === "ai" && !showDetails;
+  const [detailsMode, setDetailsMode] = useState<"manual" | "generated" | null>(null);
+  const descriptionOnly = postingMode === "ai" && detailsMode === null;
   const rubric = draft.rubric ?? [];
   const criteriaContext = {
     title: draft.title,
@@ -307,12 +307,22 @@ function JobForm({
       <SkillSuggestionStep
         description={description}
         onDescriptionChange={setDescription}
-        onContinue={(items) => {
+        onContinue={(items, generated) => {
           const selectedSkills = items.map(({ skillName }) => skillName);
           const selectedCriteria = items.map(({ criterion }) => ({ ...criterion, id: crypto.randomUUID() }));
           setSkills(selectedSkills.join(", "));
-          setDraft((previous) => ({ ...previous, skills: selectedSkills, rubric: selectedCriteria, rubricConfirmed: false }));
-          setShowDetails(true);
+          setDraft((previous) => ({
+            ...previous,
+            title: generated?.title ?? previous.title,
+            skills: selectedSkills,
+            rubric: selectedCriteria,
+            rubricConfirmed: false,
+          }));
+          if (generated) {
+            setDescription(generated.description.join("\n"));
+            setRequirements(generated.requirements.join("\n"));
+          }
+          setDetailsMode(generated ? "generated" : "manual");
         }}
       />
     );
@@ -332,6 +342,9 @@ function JobForm({
   ) : undefined;
   return (
     <form className="stack-form" onSubmit={submit}>
+      {detailsMode === "generated" && (
+        <p className="notice">Kiểm tra và chỉnh sửa bản JD do AI tạo trước khi lưu tin tuyển dụng.</p>
+      )}
       {initial && (
         <p className="notice">
           Sửa yêu cầu hoặc bộ tiêu chí sẽ tạo phiên bản mới; kết quả sàng lọc AI cũ cần được

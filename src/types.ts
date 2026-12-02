@@ -53,6 +53,17 @@ export type SkillSuggestionResult = {
   popular: SkillSuggestion[];
   similarJobs: number;
 };
+export type JobRequirementExamples = {
+  items: {
+    skillName: string;
+    example: { jobId: string; jobTitle: string; excerpt: string } | null;
+  }[];
+};
+export type JobDraft = {
+  title: string;
+  description: string[];
+  requirements: string[];
+};
 export type RequirementMatch = {
   requirementId: string;
   status: "met" | "partial" | "not_evidenced" | "contradicted";

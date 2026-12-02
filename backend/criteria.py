@@ -1,30 +1,47 @@
 """Build and search the precomputed job-criteria index."""
 import argparse
 from collections import Counter, defaultdict
+from contextlib import closing
+import json
 import logging
 from pathlib import Path
+import re
+import sqlite3
 import sys
 from unicodedata import normalize
 
 import httpx
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
-from .criterion_embeddings import DIMENSIONS, MODEL_VERSION, CriterionEmbedder, download_model
+from .criterion_embeddings import DIMENSIONS, MODEL_NAME, MODEL_VERSION, CriterionEmbedder, unit_vectors
 from .database import make_database
 from .models import CriterionSuggestionIndex
 from .rubric import requirement_rules
 from .schemas import (
     CriterionId, CriterionImportance, CriterionSuggestionInput, CriterionSuggestionResult,
-    Input, JDLine, RubricRequirement, SkillSuggestion, SkillSuggestionResult,
+    Input, JDLine, JobDraftInput, JobRequirementExample, JobRequirementExamples, RubricRequirement,
+    SkillRequirementExample, SkillSuggestion, SkillSuggestionResult,
 )
 
 RESULT_LIMIT = 8
 SKILL_LIMIT = 10
-SIMILAR_JOB_LIMIT = 20
+EXCERPT_LIMIT = 400
+REQUIREMENT_BREAK = re.compile(
+    r"\r?\n+\s*(?:[-–•]\s*)?|[•●▪]\s*|[-–]\s+(?=[^\W\d_])"
+    r"|(?<=[.!?;])\s+(?=[^\W\d_])|(?<=[^\W\d_][.!?])(?=[A-ZÀ-ỸĐ][a-zà-ỹđ])"
+)
 LOGGER = logging.getLogger(__name__)
+STALE_INDEX = "Cần nạp lại dữ liệu gợi ý bằng mô hình Jina v3."
+SOURCE_INDUSTRIES = {
+    "INFORMATION-TECHNOLOGY": "Công nghệ thông tin",
+    "BUSINESS-DEVELOPMENT": "Kinh doanh",
+    "SALES": "Kinh doanh",
+    "FINANCE": "Kế toán",
+    "HR": "Nhân sự",
+}
 
 
 def text_key(value: str) -> str:
@@ -76,6 +93,16 @@ class CriterionCorpus(Input):
         return self
 
 
+class TopCVJob(BaseModel):
+    job_id: str = Field(min_length=1, max_length=200)
+    job_title: str = Field(max_length=500)
+    requirements: str
+
+
+class TopCVCorpus(BaseModel):
+    jobs: list[TopCVJob] = Field(min_length=1)
+
+
 def index_vectors(passages: list[str], embedder: CriterionEmbedder) -> bytes:
     import numpy as np
 
@@ -124,12 +151,115 @@ def replace_index(sessions, corpus: CriterionCorpus, embedder: CriterionEmbedder
             job_items=[{"id": job.id, "criterionIds": sorted(set(job.criterionIds))} for job in jobs],
             job_vectors=index_vectors(["\n".join(filter(None, [job.title, *job.description])) for job in jobs], embedder),
         ))
+    publish_index(sessions, rows)
+    return len(rows)
+
+
+def publish_index(sessions, rows: list[CriterionSuggestionIndex]):
     with sessions.begin() as db:
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("LOCK TABLE criterion_suggestion_indexes IN SHARE ROW EXCLUSIVE MODE"))
         db.execute(delete(CriterionSuggestionIndex))
         db.add_all(rows)
-    return len(rows)
+
+
+def import_jina_index(sessions, path: Path, topcv_path: Path | None = None) -> tuple[int, int, int]:
+    """Copy a 9router Jina v3 snapshot without re-embedding source texts."""
+    import numpy as np
+
+    topcv_jobs = {}
+    if topcv_path:
+        corpus = TopCVCorpus.model_validate_json(topcv_path.read_text(encoding="utf-8-sig"))
+        for job in corpus.jobs:
+            if job.job_id in topcv_jobs:
+                raise ValueError(f"Mã JD TopCV bị trùng: {job.job_id}")
+            topcv_jobs[job.job_id] = {
+                "title": " ".join(job.job_title.split()) or job.job_id,
+                "requirements": normalize("NFC", job.requirements.strip()),
+            }
+
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as source:
+        source.row_factory = sqlite3.Row
+        source.execute("BEGIN")
+        tables = {row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if {"canonical_skills", "job_canonical_skills"}.issubset(tables):
+            skills_table, links_table = "canonical_skills", "job_canonical_skills"
+        else:
+            skills_table, links_table = "skills", "job_skills"
+        columns = {row["name"] for row in source.execute("SELECT name FROM pragma_table_info(?)", (skills_table,))}
+        aliases_column = ", aliases_json" if topcv_jobs and "aliases_json" in columns else ""
+        skill_rows = source.execute(
+            f"SELECT id, skill_text, model_name, dim, embedding{aliases_column} FROM {skills_table} ORDER BY id"
+        ).fetchall()
+        job_rows = source.execute("SELECT job_id, category, model_name, dim, embedding FROM jobs ORDER BY job_id").fetchall()
+        links = source.execute(f"SELECT job_id, skill_id FROM {links_table}").fetchall()
+
+    if not skill_rows or not job_rows or not links:
+        raise ValueError("Tệp Jina cần có JD, kỹ năng và liên kết giữa hai bảng.")
+
+    def normalized_vectors(rows):
+        if any(row["model_name"] != MODEL_NAME or row["dim"] != DIMENSIONS
+               or not isinstance(row["embedding"], bytes) or len(row["embedding"]) != DIMENSIONS * 4 for row in rows):
+            raise ValueError("Tệp phải dùng đồng nhất jina-embeddings-v3 với vector 1024 chiều.")
+        return unit_vectors([np.frombuffer(row["embedding"], dtype="<f4") for row in rows], len(rows))
+
+    skill_vectors = normalized_vectors(skill_rows)
+    job_vectors = normalized_vectors(job_rows)
+    catalog = {}
+    for position, row in enumerate(skill_rows):
+        skill_id = f"jina-skill-{row['id']}"
+        name = " ".join(normalize("NFC", row["skill_text"]).split())
+        criterion = CorpusCriterion(id=skill_id, text=f"Kỹ năng {name}", skillName=name)
+        item = {**criterion.rubric_row(), "skillName": name}
+        if aliases_column and row["aliases_json"]:
+            aliases = json.loads(row["aliases_json"])
+            if not isinstance(aliases, list) or any(not isinstance(alias, str) for alias in aliases):
+                raise ValueError("Tên tương đương của kỹ năng Jina phải là danh sách văn bản.")
+            if aliases:
+                item["aliases"] = aliases
+        catalog[row["id"]] = (position, skill_id, item)
+
+    known_jobs = {row["job_id"] for row in job_rows}
+    if unknown := sorted(topcv_jobs.keys() - known_jobs):
+        raise ValueError(f"Mã JD TopCV không có trong nguồn Jina: {', '.join(unknown[:5])}")
+    ids_by_job = defaultdict(set)
+    for job_id, skill_id in links:
+        if job_id not in known_jobs or skill_id not in catalog:
+            raise ValueError("Tệp Jina có liên kết JD hoặc kỹ năng không tồn tại.")
+        ids_by_job[job_id].add(skill_id)
+
+    grouped = defaultdict(list)
+    for position, row in enumerate(job_rows):
+        category = row["category"].strip()
+        industry = text_key(SOURCE_INDUSTRIES.get(category.upper(), category))
+        if not industry or len(industry) > 240:
+            raise ValueError("Tệp Jina có ngành nghề không hợp lệ.")
+        grouped[industry].append((position, row["job_id"]))
+
+    rows = []
+    for industry, jobs in grouped.items():
+        counts = Counter(skill_id for _, job_id in jobs for skill_id in ids_by_job[job_id])
+        ordered = sorted(counts)
+        rows.append(CriterionSuggestionIndex(
+            industry=industry,
+            total_jobs=len(jobs),
+            model_version=MODEL_VERSION,
+            items=[
+                {**catalog[skill_id][2], "jobCount": counts[skill_id]}
+                for skill_id in ordered
+            ],
+            vectors=skill_vectors[[catalog[skill_id][0] for skill_id in ordered]].astype("<f4", copy=False).tobytes(),
+            job_items=[
+                {
+                    "id": job_id, "criterionIds": sorted(catalog[skill_id][1] for skill_id in ids_by_job[job_id]),
+                    **({"topcv": topcv_jobs[job_id]} if job_id in topcv_jobs else {}),
+                }
+                for _, job_id in jobs
+            ],
+            job_vectors=job_vectors[[position for position, _ in jobs]].astype("<f4", copy=False).tobytes(),
+        ))
+    publish_index(sessions, rows)
+    return len(rows), len(job_rows), len({skill_id for skill_ids in ids_by_job.values() for skill_id in skill_ids})
 
 
 class CriteriaUnavailable(Exception):
@@ -159,7 +289,7 @@ def suggest_criteria(index: CriterionSuggestionIndex | None, body: CriterionSugg
 
     if index.model_version != MODEL_VERSION or len(index.vectors) != len(index.items) * DIMENSIONS * 4:
         LOGGER.warning("Criterion suggestion index needs to be rebuilt.")
-        raise CriteriaUnavailable
+        raise CriteriaUnavailable(STALE_INDEX)
     excluded = {text_key(value) for value in body.existingTexts}
     eligible = [(position, item) for position, item in enumerate(index.items) if text_key(item["text"]) not in excluded]
     if not eligible:
@@ -179,29 +309,30 @@ def suggest_criteria(index: CriterionSuggestionIndex | None, body: CriterionSugg
         ranked.append((score, similarity, item))
     ranked.sort(key=lambda result: (-result[0], -result[1], result[2]["id"]))
     items = [
-        {**{key: value for key, value in item.items() if key != "skillName"}, "similarity": similarity}
+        {**{key: value for key, value in item.items() if key not in ("skillName", "aliases")}, "similarity": similarity}
         for _, similarity, item in ranked[:RESULT_LIMIT]
     ]
     return CriterionSuggestionResult(status="ok" if items else "no_matches", totalJobs=index.total_jobs, items=items)
 
 
 def suggest_skills(indexes: list[CriterionSuggestionIndex], description: list[str],
-                   embedder: CriterionEmbedder) -> SkillSuggestionResult:
+                   embedder: CriterionEmbedder, topic_min_similarity: float) -> SkillSuggestionResult:
     if not any(index.job_items or any(item["category"] == "skills" for item in index.items) for index in indexes):
         return SkillSuggestionResult()
 
+    if any(index.model_version != MODEL_VERSION
+           or len(index.vectors) != len(index.items) * DIMENSIONS * 4
+           or len(index.job_vectors or b"") != len(index.job_items or []) * DIMENSIONS * 4 for index in indexes):
+        LOGGER.warning("Skill suggestion index needs to be rebuilt.")
+        raise CriteriaUnavailable(STALE_INDEX)
     embedding = query_embedding("\n".join(description), embedder)
     skills = {}
     totals = Counter()
-    jobs = []
+    occurrences = Counter()
+    topic_jobs = 0
     for index in indexes:
         job_items = index.job_items or []
         job_vectors = index.job_vectors or b""
-        if (index.model_version != MODEL_VERSION
-                or len(index.vectors) != len(index.items) * DIMENSIONS * 4
-                or len(job_vectors) != len(job_items) * DIMENSIONS * 4):
-            LOGGER.warning("Skill suggestion index needs to be rebuilt.")
-            raise CriteriaUnavailable
         scores = index_scores(index.vectors, len(index.items), embedding)
         for item, similarity in zip(index.items, scores, strict=True):
             if item["category"] == "skills":
@@ -209,16 +340,20 @@ def suggest_skills(indexes: list[CriterionSuggestionIndex], description: list[st
                 totals[item["id"]] += item["jobCount"]
         if job_items:
             scores = index_scores(job_vectors, len(job_items), embedding)
-            jobs.extend((float(score), job["id"], job["criterionIds"]) for job, score in zip(job_items, scores, strict=True))
+            for job, score in zip(job_items, scores, strict=True):
+                if score >= topic_min_similarity:
+                    topic_jobs += 1
+                    occurrences.update(set(job["criterionIds"]))
 
-    closest = sorted(jobs, key=lambda job: (-job[0], job[1]))[:SIMILAR_JOB_LIMIT]
-    occurrences = Counter(criterion_id for _, _, ids in closest for criterion_id in set(ids) if criterion_id in skills)
     semantic = sorted(skills, key=lambda id_: (-skills[id_][1], id_))[:SKILL_LIMIT]
-    popular = sorted(occurrences, key=lambda id_: (-occurrences[id_], -skills[id_][1], id_))[:SKILL_LIMIT]
+    popular = sorted(
+        (id_ for id_ in occurrences if id_ in skills),
+        key=lambda id_: (-occurrences[id_], -skills[id_][1], id_),
+    )[:SKILL_LIMIT]
 
     def result(id_: str) -> SkillSuggestion:
         item, similarity = skills[id_]
-        criterion = {key: value for key, value in item.items() if key not in ("skillName", "jobCount")}
+        criterion = {key: value for key, value in item.items() if key not in ("skillName", "jobCount", "aliases")}
         return SkillSuggestion(
             criterion=RubricRequirement.model_validate(criterion),
             skillName=item.get("skillName") or item["text"],
@@ -230,41 +365,103 @@ def suggest_skills(indexes: list[CriterionSuggestionIndex], description: list[st
     return SkillSuggestionResult(
         semantic=[result(id_) for id_ in semantic],
         popular=[result(id_) for id_ in popular],
-        similarJobs=len(closest),
+        similarJobs=topic_jobs,
     )
+
+
+def requirement_excerpt(requirements: str, skill_pattern: re.Pattern) -> str | None:
+    for part in REQUIREMENT_BREAK.split(requirements):
+        excerpt = " ".join(part.split()).strip(" :-–")
+        match = skill_pattern.search(excerpt)
+        if not match:
+            continue
+        if len(excerpt) <= EXCERPT_LIMIT:
+            return excerpt
+        # Keep the matched skill in view when the source has no usable sentence separators.
+        window = max(EXCERPT_LIMIT, len(match.group()))
+        start = max(0, min(match.start() - min(100, window - len(match.group())), len(excerpt) - window))
+        end = start + window
+        if start and (boundary := excerpt.find(" ", start, match.start())) != -1:
+            start = boundary + 1
+        if end < len(excerpt) and (boundary := excerpt.rfind(" ", match.end(), end)) != -1:
+            end = boundary
+        return ("…" if start else "") + excerpt[start:end].strip() + ("…" if end < len(excerpt) else "")
+    return None
+
+
+def find_job_requirement_examples(indexes: list[CriterionSuggestionIndex], body: JobDraftInput,
+                                  embedder: CriterionEmbedder, min_similarity: float) -> JobRequirementExamples:
+    items = [SkillRequirementExample(skillName=criterion.skillName) for criterion in body.criteria]
+    topcv_indexes = [index for index in indexes if any(
+        (job.get("topcv") or {}).get("requirements") for job in index.job_items or []
+    )]
+    if not topcv_indexes:
+        return JobRequirementExamples(items=items)
+    if any(index.model_version != MODEL_VERSION or
+           len(index.job_vectors or b"") != len(index.job_items) * DIMENSIONS * 4 for index in topcv_indexes):
+        raise CriteriaUnavailable(STALE_INDEX)
+
+    embedding = query_embedding("\n".join(body.description), embedder)
+    ranked = []
+    canonical = defaultdict(dict)
+    for index in topcv_indexes:
+        for skill in index.items:
+            if skill["category"] == "skills":
+                canonical[text_key(skill.get("skillName") or skill["text"])][skill["id"]] = skill.get("aliases", [])
+        scores = index_scores(index.job_vectors, len(index.job_items), embedding)
+        for job, score in zip(index.job_items, scores, strict=True):
+            if score >= min_similarity and (job.get("topcv") or {}).get("requirements"):
+                ranked.append((float(score), job))
+    ranked.sort(key=lambda entry: (-entry[0], entry[1]["id"]))
+
+    for item in items:
+        name = text_key(item.skillName)
+        linked = canonical.get(name, {})
+        terms = {name, *(text_key(alias) for aliases in linked.values() for alias in aliases)}
+        alternatives = "|".join(re.escape(term) for term in sorted(terms - {""}, key=lambda term: (-len(term), term)))
+        pattern = re.compile(rf"(?<![\w.+#])(?:{alternatives})(?![\w+#]|\.\w)", re.IGNORECASE)
+        # Stable sort gives linked jobs priority while keeping the similarity order in each group.
+        candidates = sorted(ranked, key=lambda entry: not linked.keys() & set(entry[1]["criterionIds"]))
+        for _, job in candidates:
+            topcv = job["topcv"]
+            if excerpt := requirement_excerpt(topcv["requirements"], pattern):
+                item.example = JobRequirementExample(jobId=job["id"], jobTitle=topcv["title"], excerpt=excerpt)
+                break
+    return JobRequirementExamples(items=items)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("download-model", help="Tải tệp mô hình ONNX đã ghim phiên bản.")
     load = commands.add_parser("import", help="Nạp và thay thế toàn bộ bộ tiêu chí gợi ý.")
     load.add_argument("file", type=Path)
+    jina = commands.add_parser("import-jina-db", help="Nạp chỉ mục Jina v3 đã tạo sẵn từ SQLite 9router.")
+    jina.add_argument("file", type=Path)
+    jina.add_argument("--topcv-raw", type=Path, help="Ghép yêu cầu ứng viên từ JSON TopCV theo mã JD.")
     args = parser.parse_args()
     settings = Settings()
 
-    if args.command == "download-model":
-        try:
-            download_model(settings.criteria_model_dir)
-        except (OSError, ValueError, httpx.HTTPError) as error:
-            parser.exit(1, f"Tải mô hình thất bại. {error}\n")
-        print(f"Đã chuẩn bị mô hình trong {settings.criteria_model_dir}")
-        return
-
-    try:
-        corpus = CriterionCorpus.model_validate_json(args.file.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as error:
-        parser.exit(1, f"Nguồn dữ liệu không hợp lệ. {error}\n")
     engine, sessions = make_database(settings.database_url)
     try:
-        total = replace_index(sessions, corpus, CriterionEmbedder(settings.criteria_model_dir))
+        if args.command == "import-jina-db":
+            industries, jobs, skills = import_jina_index(sessions, args.file, args.topcv_raw)
+            print(f"Đã nạp {jobs} JD và {skills} kỹ năng Jina v3 cho {industries} ngành.")
+            return
+
+        corpus = CriterionCorpus.model_validate_json(args.file.read_text(encoding="utf-8-sig"))
+        with httpx.Client(timeout=20, follow_redirects=False) as client:
+            total = replace_index(sessions, corpus, CriterionEmbedder(settings.jina_api_key, client))
+        print(f"Đã cập nhật tiêu chí cho {total} ngành từ {len(corpus.jobs)} JD.")
+    except (OSError, sqlite3.Error, ValueError) as error:
+        parser.exit(1, f"Nguồn dữ liệu hoặc cấu hình embedding không hợp lệ. {error}\n")
+    except httpx.HTTPError as error:
+        http_status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        message = f"HTTP {http_status}" if http_status is not None else type(error).__name__
+        parser.exit(1, f"Không thể tạo embedding qua Jina. {message}\n")
     except SQLAlchemyError:
         parser.exit(1, "Không thể lưu bộ tiêu chí. Kiểm tra kết nối cơ sở dữ liệu và migration Alembic.\n")
-    except Exception as error:
-        parser.exit(1, f"Không thể tạo embedding ({type(error).__name__}). Kiểm tra tệp mô hình và thư viện ONNX.\n")
     finally:
         engine.dispose()
-    print(f"Đã cập nhật tiêu chí cho {total} ngành từ {len(corpus.jobs)} JD.")
 
 
 if __name__ == "__main__":

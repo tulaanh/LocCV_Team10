@@ -2,9 +2,37 @@
 
 ## Gợi ý kỹ năng khi đăng tin
 
-Trong **Quản lý tuyển dụng**, bấm **+ Đăng tin** rồi chọn **Đăng tin có AI**. Nhập **Mô tả công việc** và bấm **Xem gợi ý** để thấy hai danh sách. Cột đầu xếp theo độ tương đồng, cột sau xếp theo tần suất trong tối đa 20 JD gần nhất có mô tả trong nguồn đã nạp. Chọn kỹ năng và bấm **Tiếp tục** để điền mục Kỹ năng và tiêu chí sàng lọc, sau đó xem lại và xác nhận trước khi lưu. Khi sửa tin, nút **Gợi ý tiêu chí** trong bộ tiêu chí sàng lọc xếp hạng theo 70% độ tương đồng và 30% tần suất cùng ngành.
+Trong **Quản lý tuyển dụng**, bấm **+ Đăng tin** rồi chọn **Đăng tin có AI**. Nhập **Mô tả công việc** và bấm **Xem gợi ý** để thấy hai danh sách. Cột đầu xếp theo độ tương đồng. Cột sau xếp theo số JD có từng kỹ năng trong toàn bộ nhóm JD đủ liên quan đến chủ đề. Nhóm đó gồm các JD đạt ngưỡng `CRITERIA_TOPIC_MIN_SIMILARITY`, mặc định 0,55 với Jina v3.
 
-Chuẩn bị nguồn được phép dùng chung cho nhà tuyển dụng dưới dạng JSON UTF-8. Dùng tên ngành như trên form, mã JD duy nhất và một mã chung cho cùng một tiêu chí.
+Chọn các kỹ năng phù hợp rồi bấm **Xem mẫu yêu cầu từ TopCV** để xem đoạn yêu cầu, tiêu đề và mã JD tham khảo cho từng kỹ năng. Hệ thống ưu tiên các JD liên quan đã gắn kỹ năng đó và tìm câu có tên kỹ năng hoặc tên tương đương. Kỹ năng thiếu mẫu được đánh dấu riêng và vẫn giữ trong phiếu.
+
+Bấm **Tạo JD bằng AI** để soạn tên vị trí, mô tả công việc và yêu cầu ứng viên. Mô hình dùng câu mẫu TopCV để tham khảo cách diễn đạt và lấy thông tin tuyển dụng từ mô tả cùng các tiêu chí HR đã chọn. Phiếu nháp điền sẵn kỹ năng và bộ tiêu chí sàng lọc. HR có thể chỉnh nội dung và xác nhận tiêu chí trước khi bấm **Lưu tin tuyển dụng**. Dùng **Tiếp tục** nếu muốn tự viết JD.
+
+Khi sửa tin, nút **Gợi ý tiêu chí** trong bộ tiêu chí sàng lọc xếp hạng theo 70% độ tương đồng và 30% tần suất cùng ngành.
+
+Backend gửi nội dung cần tạo vector tới Jina AI. Cấu hình `JINA_API_KEY` ở backend, ví dụ trong tệp `.env` của môi trường chạy hoặc phần biến môi trường trên máy chủ. Chỉ mục sử dụng `jina-embeddings-v3` ở chế độ mặc định với 1.024 chiều. Cấu hình này khớp với cách tạo vector trong nguồn 9router.
+
+Bước tạo JD dùng Gemini API và dùng chung hạn mức `AI_MAX_REQUESTS_PER_DAY`. Với môi trường triển khai đủ điều kiện theo [điều khoản Gemini API](https://ai.google.dev/gemini-api/terms), backend dùng `GEMINI_API_KEY` và `GEMINI_JOB_DRAFT_MODEL`, ví dụ `gemini-3.5-flash-lite`. Biến `AI_PROVIDER` dùng để chọn nhà cung cấp cho chức năng phân tích CV.
+
+### Dùng vector đã có từ 9router
+
+Chạy lệnh sau từ thư mục LOCCV. `DATABASE_URL` xác định cơ sở dữ liệu đích. Lệnh đọc tệp SQLite nguồn ở chế độ chỉ đọc, nạp lại chỉ mục từ `jobs`, `canonical_skills` và `job_canonical_skills` hoặc cặp bảng kỹ năng thô khi chưa có bảng chuẩn hóa.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.criteria import-jina-db "D:\DuLieu\jobs_jina.db"
+```
+
+Để giữ phần yêu cầu ứng viên từ kho TopCV trong chỉ mục, dùng tệp JSON đã được phép sử dụng. Lệnh ghép theo mã JD và dùng lại vector hiện có. Nạp lại chỉ mục có TopCV thì kèm cùng tùy chọn.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.criteria import-jina-db "D:\DuLieu\jobs_jina.db" --topcv-raw "D:\DuLieu\topcv_raw_jds.json"
+```
+
+Chỉ mục cũ được lập lại bằng lệnh trên khi chuyển từ mô hình E5 sang Jina. Thông tin tin tuyển dụng và rubric đã lưu thuộc các bảng riêng.
+
+### Tạo vector từ nguồn JSON
+
+Chuẩn bị nguồn được phép dùng chung cho nhà tuyển dụng dưới dạng JSON UTF-8. Dùng tên ngành như trên form, mã JD duy nhất và một mã chung cho cùng một tiêu chí. Lệnh nạp gửi nội dung kỹ năng và mô tả công việc trong tệp đến Jina để tính vector.
 
 ```json
 {
@@ -30,13 +58,12 @@ Chuẩn bị nguồn được phép dùng chung cho nhà tuyển dụng dưới 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 .\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m backend.criteria download-model
 .\.venv\Scripts\python.exe -m backend.criteria import "D:\DuLieu\criteria-corpus.json"
 ```
 
-Lệnh `import` thay toàn bộ bộ dữ liệu gợi ý trong cơ sở dữ liệu của `DATABASE_URL`. Tiêu chí đã lưu trên từng tin nằm trong rubric của tin. Với Docker, đặt đối số khi build `INCLUDE_CRITERIA_MODEL=true`. Trên Render, có thể cấu hình cùng tên trong biến môi trường để đưa tệp mô hình vào image. [Tài liệu Docker trên Render](https://render.com/docs/docker#environment-variable-translation)
+Hai lệnh nạp thay toàn bộ bộ dữ liệu gợi ý trong cơ sở dữ liệu của `DATABASE_URL`. Để bổ sung dữ liệu vào nguồn, chuẩn bị một tệp đã gộp trước khi nạp.
 
-Khi có nguồn thật, dùng một tập JD tiếng Việt độc lập đã được HR gắn nhãn để đo Precision@5 và tỷ lệ JD nhận được gợi ý, so với cách chỉ xếp theo tần suất. Dùng `CRITERIA_MIN_SIMILARITY` để hiệu chỉnh ngưỡng khởi đầu 0,80. Đo bộ nhớ và thời gian phản hồi trên môi trường chạy thực tế trước khi mở cho HR.
+Khi có nguồn thật, dùng một tập JD tiếng Việt độc lập đã được HR gắn nhãn để đo Precision@5 và tỷ lệ JD nhận được gợi ý, so với cách chỉ xếp theo tần suất. Dùng `CRITERIA_MIN_SIMILARITY` để hiệu chỉnh ngưỡng khởi đầu 0,40 ở luồng **Sửa tin**. Đo bộ nhớ và thời gian phản hồi trên môi trường chạy thực tế trước khi mở cho HR.
 
 ## Đối chiếu CV theo rubric
 

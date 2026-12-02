@@ -144,6 +144,37 @@ class SkillSuggestionResult(BaseModel):
     similarJobs: int = Field(default=0, ge=0)
 
 
+class JobDraftCriterion(Input):
+    skillName: str = Field(min_length=1, max_length=1000)
+    text: str = Field(min_length=3, max_length=1000)
+    importance: CriterionImportance
+
+
+class JobDraftInput(SkillSuggestionInput):
+    criteria: list[JobDraftCriterion] = Field(min_length=1, max_length=15)
+
+
+class JobRequirementExample(BaseModel):
+    jobId: str
+    jobTitle: str
+    excerpt: str
+
+
+class SkillRequirementExample(BaseModel):
+    skillName: str
+    example: JobRequirementExample | None = None
+
+
+class JobRequirementExamples(BaseModel):
+    items: list[SkillRequirementExample]
+
+
+class JobDraft(Input):
+    title: str = Field(min_length=3, max_length=200)
+    description: list[JDLine] = Field(min_length=1, max_length=30)
+    requirements: list[JDLine] = Field(min_length=1, max_length=30)
+
+
 class ApplicationInput(Input):
     cvId: str
     cover: str = Field(default="", max_length=1000)

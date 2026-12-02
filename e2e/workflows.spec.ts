@@ -123,7 +123,7 @@ test('an expired recruiter session is cleared and the same account can sign in a
   await expect(page.getByRole('button', {name: '+ Đăng tin', exact: true})).toBeVisible();
 });
 
-test('recruiter can review and save a suggested criterion on mobile', async ({page}) => {
+test('recruiter can generate and review a JD from selected skills on mobile', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await login(page, 'recruiter');
   await page.getByRole('link', {name: 'Quản lý tuyển dụng', exact: true}).first().click();
@@ -146,6 +146,9 @@ test('recruiter can review and save a suggested criterion on mobile', async ({pa
   const description = dialog.getByLabel('Mô tả công việc');
   const search = dialog.getByRole('button', {name: 'Xem gợi ý', exact: true});
   const next = dialog.getByRole('button', {name: 'Tiếp tục', exact: true});
+  const generate = dialog.getByRole('button', {name: 'Tạo JD bằng AI', exact: true});
+  const preview = dialog.getByRole('button', {name: 'Xem mẫu yêu cầu từ TopCV', exact: true});
+  const examples = dialog.getByRole('region', {name: 'Mẫu yêu cầu từ TopCV'});
   await expect(dialog.locator('input, textarea, select')).toHaveCount(1);
   await expect(description).toHaveValue('');
   await expect(dialog.getByLabel('Vị trí tuyển dụng')).toHaveCount(0);
@@ -159,9 +162,28 @@ test('recruiter can review and save a suggested criterion on mobile', async ({pa
     partial: 'CV đề cập kiểm thử nhưng chưa nêu rõ phần việc.',
   };
   const suggestion = {criterion, skillName: 'Vitest', similarity: 0.92, totalJobCount: 5, similarJobCount: 3};
+  const react = {...suggestion, skillName: 'React', criterion: {...criterion, id: 'react', text: 'Phát triển ứng dụng bằng React'}};
   const firstDescription = 'Phát triển giao diện React và viết kiểm thử tự động.';
   const finalDescription = 'Phát triển giao diện React và kiểm thử bằng Vitest.';
+  const generatedDraft = {
+    title: 'Lập trình viên React',
+    description: ['Phát triển và bảo trì các thành phần giao diện React.'],
+    requirements: ['Ưu tiên viết được kiểm thử thành phần bằng Vitest.'],
+  };
   let attempts = 0;
+  let draftAttempts = 0;
+  await page.route('**/api/me/job-drafts', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      description: [finalDescription],
+      criteria: [{skillName: suggestion.skillName, text: criterion.text, importance: criterion.importance}],
+    });
+    draftAttempts++;
+    if (draftAttempts === 1) {
+      await route.fulfill({status: 502, json: {detail: 'Chưa thể tạo JD bằng AI. Bạn có thể thử lại hoặc điền thủ công.'}});
+    } else {
+      await route.fulfill({json: generatedDraft});
+    }
+  });
   await page.route('**/api/me/skill-suggestions', async (route) => {
     attempts++;
     expect(route.request().postDataJSON()).toEqual({description: [attempts < 5 ? firstDescription : finalDescription]});
@@ -172,7 +194,7 @@ test('recruiter can review and save a suggested criterion on mobile', async ({pa
     } else if (attempts === 3) {
       await route.fulfill({json: {semantic: [suggestion], popular: [], similarJobs: 0}});
     } else {
-      await route.fulfill({json: {semantic: [suggestion], popular: [suggestion], similarJobs: 4}});
+      await route.fulfill({json: {semantic: [suggestion, react], popular: [suggestion], similarJobs: 4}});
     }
   });
   const semantic = dialog.getByRole('region', {name: 'Kỹ năng sát mô tả nhất'});
@@ -195,26 +217,54 @@ test('recruiter can review and save a suggested criterion on mobile', async ({pa
   await description.fill(firstDescription);
   await search.click();
   await expect(semantic.getByRole('checkbox', {name: 'Vitest'})).toBeVisible();
-  await expect(popular.getByText('Chưa có dữ liệu mô tả JD để so sánh.')).toBeVisible();
+  await expect(popular.getByText('Chưa tìm thấy JD đủ liên quan đến chủ đề này.')).toBeVisible();
   await search.click();
   const left = semantic.getByRole('checkbox', {name: 'Vitest'});
   const right = popular.getByRole('checkbox', {name: 'Vitest'});
-  await expect(popular).toContainText('3/4 JD');
+  const reactCheckbox = semantic.getByRole('checkbox', {name: 'React', exact: true});
+  await page.route('**/api/me/job-requirement-examples', async (route) => {
+    expect(route.request().postDataJSON().criteria.map(({skillName}: {skillName: string}) => skillName)).toEqual(['Vitest', 'React']);
+    await route.fulfill({json: {items: [
+      {skillName: 'Vitest', example: null},
+      {skillName: 'React', example: {jobId: 'topcv-react', jobTitle: 'Frontend Engineer', excerpt: 'Nắm vững React để phát triển giao diện.'}},
+    ]}});
+  });
+  await expect(popular.getByText(/^Xếp /)).toHaveCount(0);
+  await expect(popular).toContainText('4 JD liên quan');
+  await expect(popular).toContainText('3 JD theo chủ đề');
   await expect(left).not.toBeChecked();
+  await expect(preview).toBeDisabled();
   await left.check();
   await expect(right).toBeChecked();
   await right.uncheck();
   await expect(left).not.toBeChecked();
   await left.check();
+  await reactCheckbox.check();
+  await preview.click();
+  await expect(examples).toContainText('Nắm vững React để phát triển giao diện.');
+  await expect(examples).toContainText('Frontend Engineer · Mã JD topcv-react');
+  await expect(examples).toContainText('Chưa tìm thấy câu mẫu TopCV phù hợp');
+  await reactCheckbox.uncheck();
+  await expect(examples).toHaveCount(0);
+  await reactCheckbox.check();
+  await preview.click();
+  await expect(examples).toBeVisible();
   await description.fill(finalDescription);
+  await expect(examples).toHaveCount(0);
   await expect(semantic).toHaveCount(0);
   await expect(next).toHaveCount(0);
   await search.click();
   await expect(right).not.toBeChecked();
+  await expect(generate).toBeDisabled();
   await right.check();
   await expect(dialog.getByText('Đã chọn 1/15 kỹ năng')).toBeVisible();
-  await next.click();
-  await expect(description).toHaveValue(finalDescription);
+  await generate.click();
+  await expect(dialog.getByText('Chưa thể tạo JD bằng AI. Bạn có thể thử lại hoặc điền thủ công.')).toBeVisible();
+  await expect(right).toBeChecked();
+  await generate.click();
+  await expect(dialog.getByLabel('Vị trí tuyển dụng')).toHaveValue(generatedDraft.title);
+  await expect(description).toHaveValue(generatedDraft.description[0]);
+  await expect(dialog.getByLabel('Yêu cầu ứng viên')).toHaveValue(generatedDraft.requirements[0]);
   await expect(skills).toHaveValue('Vitest');
   await expect(rubric.getByLabel('Nội dung tiêu chí 1', {exact: true})).toHaveValue(criterion.text);
   await expect(rubric.getByLabel('Nội dung tiêu chí 2', {exact: true})).toHaveCount(0);

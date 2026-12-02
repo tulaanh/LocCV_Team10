@@ -1,15 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, or_, select
+import logging
 
-from ..ai import job_snapshot
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import load_only
+
+from ..ai import AnalysisFailure, error_code, ground_job_requirements, job_snapshot, reserve_ai_request
 from ..auth import recruiter
-from ..criteria import CriteriaUnavailable, suggest_criteria, suggest_skills, text_key
+from ..criteria import CriteriaUnavailable, find_job_requirement_examples, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
 from ..models import Company, CriterionSuggestionIndex, Job
 from ..presenters import job_data, paginate, paginate_jobs, company_data
-from ..schemas import CriterionSuggestionInput, CriterionSuggestionResult, JobInput, SkillSuggestionInput, SkillSuggestionResult
+from ..schemas import (
+    CriterionSuggestionInput, CriterionSuggestionResult, JobDraft, JobDraftInput, JobInput,
+    JobRequirementExamples, SkillSuggestionInput, SkillSuggestionResult,
+)
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger(__name__)
 
 
 def require_job(db, job_id):
@@ -65,22 +73,67 @@ def criteria_suggestions(body: CriterionSuggestionInput, request: Request, db=De
     try:
         return suggest_criteria(index, body, request.app.state.criteria_embedder,
                                 request.app.state.settings.criteria_min_similarity)
-    except CriteriaUnavailable:
-        raise HTTPException(503, "Tạm thời chưa thể gợi ý tiêu chí. Vui lòng thử lại.") from None
+    except CriteriaUnavailable as error:
+        raise HTTPException(503, str(error) or "Tạm thời chưa thể gợi ý tiêu chí. Vui lòng thử lại.") from None
 
 
 @router.post("/me/skill-suggestions", response_model=SkillSuggestionResult, dependencies=[Depends(recruiter)])
 def skill_suggestions(body: SkillSuggestionInput, request: Request, db=Depends(get_db)):
     indexes = db.scalars(select(CriterionSuggestionIndex)).all()
     try:
-        return suggest_skills(indexes, body.description, request.app.state.criteria_embedder)
-    except CriteriaUnavailable:
-        raise HTTPException(503, "Tạm thời chưa thể gợi ý kỹ năng. Vui lòng thử lại.") from None
+        return suggest_skills(indexes, body.description, request.app.state.criteria_embedder,
+                              request.app.state.settings.criteria_topic_min_similarity)
+    except CriteriaUnavailable as error:
+        raise HTTPException(503, str(error) or "Tạm thời chưa thể gợi ý kỹ năng. Vui lòng thử lại.") from None
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, db=Depends(get_db)):
     return job_data(require_job(db, job_id), db)
+
+
+def load_requirement_examples(body: JobDraftInput, request: Request) -> JobRequirementExamples:
+    state = request.app.state
+    with state.sessions() as db:
+        indexes = db.scalars(select(CriterionSuggestionIndex).options(load_only(
+            CriterionSuggestionIndex.model_version, CriterionSuggestionIndex.items,
+            CriterionSuggestionIndex.job_items, CriterionSuggestionIndex.job_vectors,
+        ))).all()
+    return find_job_requirement_examples(indexes, body, state.criteria_embedder,
+                                         state.settings.criteria_topic_min_similarity)
+
+
+@router.post("/me/job-requirement-examples", response_model=JobRequirementExamples, dependencies=[Depends(recruiter)])
+def job_requirement_examples(body: JobDraftInput, request: Request):
+    try:
+        return load_requirement_examples(body, request)
+    except CriteriaUnavailable as error:
+        raise HTTPException(503, str(error) or "Chưa thể tìm mẫu TopCV. Vui lòng thử lại.") from None
+
+
+@router.post("/me/job-drafts", response_model=JobDraft, dependencies=[Depends(recruiter)])
+async def draft_job(body: JobDraftInput, request: Request):
+    settings = request.app.state.settings
+    if not (settings.gemini_api_key and settings.gemini_job_draft_model):
+        raise HTTPException(503, "Tính năng tạo JD bằng Gemini chưa được bật. Bạn có thể bấm Tiếp tục để điền thủ công.")
+    try:
+        reserve_ai_request(request.app.state.sessions, settings)
+        try:
+            results = await run_in_threadpool(load_requirement_examples, body, request)
+            examples = results.items
+        except CriteriaUnavailable:
+            logger.warning("TopCV requirement examples unavailable for a job draft.")
+            examples = []
+        draft = await request.app.state.job_drafter.draft_job(body, examples)
+        return ground_job_requirements(draft, body)
+    except AnalysisFailure as error:
+        raise HTTPException(429, str(error)) from None
+    except Exception as error:
+        code = error_code(error)
+        logger.warning("Job draft failed (%s, %s).", type(error).__name__, code)
+        if code == 429:
+            raise HTTPException(429, "Dịch vụ AI đang giới hạn lượt gọi. Vui lòng thử lại sau.") from None
+        raise HTTPException(502, "Chưa thể tạo JD bằng AI. Bạn có thể thử lại hoặc điền thủ công.") from None
 
 
 def assign_job(job, body):

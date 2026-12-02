@@ -1,86 +1,47 @@
-"""Local multilingual E5 embeddings and their pinned model assets."""
-import hashlib
-from pathlib import Path
-from tempfile import NamedTemporaryFile
-from threading import Lock
+"""Jina embeddings compatible with the precomputed recruitment corpus."""
+from unicodedata import normalize
 
 import httpx
+import numpy as np
 
-MODEL_REVISION = "761b726dd34fb83930e26aab4e9ac3899aa1fa78"
-MODEL_VERSION = f"multilingual-e5-small:{MODEL_REVISION}:v1"
-DIMENSIONS = 384
-MODEL_FILES = {
-    "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
-    "onnx/model_quantized.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
-}
+MODEL_NAME = "jina-embeddings-v3"
+MODEL_VERSION = f"{MODEL_NAME}:default:1024"
+DIMENSIONS = 1024
+EMBEDDING_URL = "https://api.jina.ai/v1/embeddings"
 
 
-def download_model(directory: Path) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    base_url = f"https://huggingface.co/Xenova/multilingual-e5-small/resolve/{MODEL_REVISION}"
-    with httpx.Client(follow_redirects=True, timeout=60) as client:
-        for source, expected in MODEL_FILES.items():
-            target = directory / Path(source).name
-            if target.is_file():
-                with target.open("rb") as existing:
-                    if hashlib.file_digest(existing, "sha256").hexdigest() == expected:
-                        continue
-            with NamedTemporaryFile(dir=directory, delete=False) as output:
-                temporary = Path(output.name)
-            try:
-                digest = hashlib.sha256()
-                with client.stream("GET", f"{base_url}/{source}") as response, temporary.open("wb") as output:
-                    response.raise_for_status()
-                    for chunk in response.iter_bytes():
-                        digest.update(chunk)
-                        output.write(chunk)
-                if digest.hexdigest() != expected:
-                    raise ValueError(f"Sai mã kiểm tra tệp mô hình: {source}")
-                temporary.replace(target)
-            finally:
-                temporary.unlink(missing_ok=True)
+def unit_vectors(vectors, count: int) -> np.ndarray:
+    matrix = np.asarray(vectors, dtype="<f4")
+    if matrix.shape != (count, DIMENSIONS) or not np.isfinite(matrix).all():
+        raise ValueError("Vector Jina không đúng số chiều hoặc có giá trị không hợp lệ.")
+    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+    if not np.isfinite(norms).all() or (norms == 0).any():
+        raise ValueError("Không chuẩn hóa được vector Jina.")
+    return matrix / norms
 
 
 class CriterionEmbedder:
-    def __init__(self, directory: Path):
-        self._directory = directory
-        self._lock = Lock()
-        self._model = None
+    def __init__(self, api_key: str, client: httpx.Client):
+        self._api_key = api_key
+        self._client = client
 
-    def _load(self):
-        from onnxruntime import InferenceSession, SessionOptions
-        from tokenizers import Tokenizer
-
-        tokenizer = Tokenizer.from_file(str(self._directory / "tokenizer.json"))
-        tokenizer.enable_truncation(max_length=512)
-        tokenizer.enable_padding(pad_id=tokenizer.token_to_id("<pad>"), pad_token="<pad>")
-        options = SessionOptions()
-        options.intra_op_num_threads = 1
-        options.inter_op_num_threads = 1
-        options.enable_cpu_mem_arena = False
-        session = InferenceSession(str(self._directory / "model_quantized.onnx"), options,
-                                   providers=["CPUExecutionProvider"])
-        return tokenizer, session
-
-    def embed(self, texts: list[str], *, query: bool):
-        import numpy as np
-
-        prefix = "query: " if query else "passage: "
-        with self._lock:
-            if self._model is None:
-                self._model = self._load()
-            tokenizer, session = self._model
-            batch = tokenizer.encode_batch([prefix + item for item in texts])
-            tensors = {
-                "input_ids": np.array([item.ids for item in batch], dtype=np.int64),
-                "attention_mask": np.array([item.attention_mask for item in batch], dtype=np.int64),
-                "token_type_ids": np.array([item.type_ids for item in batch], dtype=np.int64),
-            }
-            inputs = {item.name: tensors[item.name] for item in session.get_inputs()}
-            hidden, = session.run(["last_hidden_state"], inputs)
-        mask = tensors["attention_mask"][..., None]
-        pooled = (hidden * mask.astype(np.float32)).sum(axis=1) / mask.sum(axis=1, dtype=np.float32)
-        norms = np.linalg.norm(pooled, axis=1, keepdims=True)
-        if pooled.shape != (len(texts), DIMENSIONS) or not np.isfinite(norms).all() or (norms == 0).any():
-            raise ValueError("Mô hình trả embedding không hợp lệ.")
-        return pooled / norms
+    def embed(self, texts: list[str], *, query: bool) -> np.ndarray:
+        if not self._api_key:
+            raise ValueError("Chưa cấu hình JINA_API_KEY.")
+        if not texts:
+            return np.empty((0, DIMENSIONS), dtype=np.float32)
+        # The source index used Jina v3's default task for both texts and queries.
+        inputs = [" ".join(normalize("NFC", text).split()) for text in texts]
+        response = self._client.post(
+            EMBEDDING_URL,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            json={"model": MODEL_NAME, "input": inputs},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("model") != MODEL_NAME:
+            raise ValueError("Jina trả về mô hình khác với chỉ mục.")
+        entries = sorted(payload["data"], key=lambda item: item["index"])
+        if [entry["index"] for entry in entries] != list(range(len(texts))):
+            raise ValueError("Jina trả thiếu hoặc trùng vector.")
+        return unit_vectors([entry["embedding"] for entry in entries], len(texts))

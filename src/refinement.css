@@ -305,6 +305,9 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .skill-suggestion-list h3 { margin: 0; font-size: 1rem; }
 .skill-suggestion-list p { margin: 8px 0 0; font-size: 13px; }
 .skill-suggestion-list ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.requirement-examples li { padding: 10px 0; overflow-wrap: anywhere; }
+.requirement-examples li + li { border-top: 1px solid var(--line); }
+.requirement-examples blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid #4f886a; }
 .skill-suggestion-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

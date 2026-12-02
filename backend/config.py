@@ -22,6 +22,7 @@ class Settings:
     cv_bucket: str = os.getenv("SUPABASE_CV_BUCKET", "cvs")
     gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    gemini_job_draft_model: str = os.getenv("GEMINI_JOB_DRAFT_MODEL", "").strip()
     ai_provider: str = os.getenv("AI_PROVIDER", "gemini").strip().lower()
     nine_router_base_url: str = os.getenv("NINE_ROUTER_BASE_URL", "").strip().rstrip("/")
     nine_router_api_key: str = field(default=os.getenv("NINE_ROUTER_API_KEY", ""), repr=False)
@@ -32,8 +33,9 @@ class Settings:
     ai_temperature: float = float(os.getenv("AI_TEMPERATURE", "0"))
     ai_consensus_runs: int = int(os.getenv("AI_CONSENSUS_RUNS", "1"))
     worker_enabled: bool = os.getenv("WORKER_ENABLED", "true").lower() == "true"
-    criteria_model_dir: Path = Path(os.getenv("CRITERIA_MODEL_DIR") or ROOT / "artifacts" / "criteria-model")
-    criteria_min_similarity: float = float(os.getenv("CRITERIA_MIN_SIMILARITY", "0.80"))
+    jina_api_key: str = field(default=os.getenv("JINA_API_KEY", "").strip(), repr=False)
+    criteria_min_similarity: float = float(os.getenv("CRITERIA_MIN_SIMILARITY", "0.40"))
+    criteria_topic_min_similarity: float = float(os.getenv("CRITERIA_TOPIC_MIN_SIMILARITY", "0.55"))
 
     @property
     def ai_model(self):
@@ -56,6 +58,8 @@ class Settings:
     def validate(self):
         if not 0 <= self.criteria_min_similarity < 1:
             raise RuntimeError("CRITERIA_MIN_SIMILARITY must be between 0 (inclusive) and 1 (exclusive).")
+        if not 0 <= self.criteria_topic_min_similarity <= 1:
+            raise RuntimeError("CRITERIA_TOPIC_MIN_SIMILARITY must be between 0 and 1.")
         if self.ai_provider not in ("gemini", "nine_router"):
             raise RuntimeError("AI_PROVIDER must be gemini or nine_router.")
         if self.ai_provider == "nine_router":

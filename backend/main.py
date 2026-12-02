@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 
-from .ai import AnalysisWorker, make_analyzer, reserve_ai_request
+from .ai import AnalysisWorker, GeminiAnalyzer, make_analyzer, reserve_ai_request
 from .config import ROOT, Settings
 from .criterion_embeddings import CriterionEmbedder
 from .database import make_database
@@ -48,7 +48,8 @@ def create_app(settings=None):
     app.state.service_http = service_http
     app.state.storage = SupabaseStorage(settings, client=service_http)
     app.state.analyzer = make_analyzer(settings, lambda: reserve_ai_request(sessions, settings))
-    app.state.criteria_embedder = CriterionEmbedder(settings.criteria_model_dir)
+    app.state.job_drafter = GeminiAnalyzer(settings)
+    app.state.criteria_embedder = CriterionEmbedder(settings.jina_api_key, service_http)
 
     @app.middleware("http")
     async def request_limits(request: Request, call_next):

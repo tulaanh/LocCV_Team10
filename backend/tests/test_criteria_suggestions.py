@@ -1,16 +1,17 @@
 from dataclasses import replace
+from contextlib import closing
 import json
 import math
-import os
-import subprocess
-import sys
+import sqlite3
 
+import httpx
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.criteria import CriterionCorpus, replace_index
-from backend.criterion_embeddings import DIMENSIONS
+from backend.criteria import CriterionCorpus, import_jina_index, replace_index, text_key
+from backend.criterion_embeddings import DIMENSIONS, EMBEDDING_URL, MODEL_NAME, CriterionEmbedder
+from backend.models import CriterionSuggestionIndex
 from .conftest import headers
 
 ENDPOINT = "/api/me/criteria-suggestions"
@@ -35,6 +36,7 @@ class FakeEmbedder:
 
 @pytest.fixture
 def indexed(app):
+    app.state.settings = replace(app.state.settings, criteria_min_similarity=0.80)
     criteria = [
         {"id": "react", "text": "Phát triển giao diện React"},
         {"id": "typescript", "text": "Dùng TypeScript"},
@@ -143,7 +145,7 @@ def test_corpus_validation_rejects_unknown_and_duplicate_ids():
         CriterionCorpus.model_validate({"criteria": [criterion, {**criterion, "id": "other"}], "jobs": [job]})
 
 
-def test_skill_lists_rank_independently_across_the_twenty_closest_jobs(app, client):
+def test_skill_lists_rank_independently_across_all_jobs_over_the_topic_threshold(app, client):
     catalog = [
         ("react", "React", 0.97),
         ("uncommon", "PowerShell", 0.96),
@@ -158,9 +160,9 @@ def test_skill_lists_rank_independently_across_the_twenty_closest_jobs(app, clie
     ]
     similarities = {row["text"]: entry[2] for row, entry in zip(criteria, catalog, strict=True)}
     jobs = []
-    for index in range(22):
+    for index in range(25):
         description = f"Mô tả công việc mẫu {index}"
-        similarities[description] = 0.98 - index * 0.02
+        similarities[description] = 0.98 - index * 0.015 if index < 23 else 0.20
         ids = ["general"]
         if index < 16:
             ids.append("css")
@@ -178,20 +180,27 @@ def test_skill_lists_rank_independently_across_the_twenty_closest_jobs(app, clie
     corpus = CriterionCorpus.model_validate({"criteria": criteria, "jobs": jobs})
     embedder = FakeEmbedder(similarities)
     app.state.criteria_embedder = embedder
+    app.state.settings = replace(app.state.settings, criteria_topic_min_similarity=0.55)
     replace_index(app.state.sessions, corpus, embedder)
 
     response = client.post(SKILLS_ENDPOINT, json={"description": ["Tìm kỹ năng"]}, headers=headers("recruiter"))
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data["similarJobs"] == 20
+    assert data["similarJobs"] == 23
     assert [item["skillName"] for item in data["semantic"]] == ["React", "PowerShell", "CSS", "Vitest"]
     assert [(row["skillName"], row["similarJobCount"]) for row in data["popular"]] == [
-        ("CSS", 16), ("Vitest", 13), ("React", 2),
+        ("CSS", 16), ("Vitest", 13), ("PowerShell", 3), ("React", 2),
     ]
     assert data["semantic"][0]["totalJobCount"] == 3
-    assert data["semantic"][1]["totalJobCount"] == 2
-    assert data["semantic"][1]["similarJobCount"] == 0
+    assert data["semantic"][1]["totalJobCount"] == 5
+    assert data["semantic"][1]["similarJobCount"] == 3
     assert [texts for query, texts in embedder.calls if query] == [["Tìm kỹ năng"]]
+
+    app.state.settings = replace(app.state.settings, criteria_topic_min_similarity=0.99)
+    strict = client.post(SKILLS_ENDPOINT, json={"description": ["Tìm kỹ năng"]}, headers=headers("recruiter")).json()
+    assert strict["similarJobs"] == 0
+    assert strict["popular"] == []
+    assert [item["skillName"] for item in strict["semantic"]] == ["React", "PowerShell", "CSS", "Vitest"]
 
 
 def test_skills_keep_semantic_list_for_old_corpora(client, indexed):
@@ -213,40 +222,66 @@ def test_skill_api_requires_recruiter_and_description(client):
     }
 
 
-@pytest.mark.skipif(os.getenv("RUN_CRITERION_ONNX_TEST") != "1", reason="Requires the downloaded ONNX model")
-def test_onnx_criteria_import_and_search(app, client, tmp_path):
-    corpus = {
-        "criteria": [
-            {"id": "react", "text": "Phát triển giao diện web bằng React và TypeScript", "skillName": "React"},
-            {"id": "tests", "text": "Viết kiểm thử tự động cho các thành phần giao diện"},
-            {"id": "seo", "text": "Tối ưu SEO và phân tích chiến dịch marketing"},
-        ],
-        "jobs": [
-            {"id": "frontend-1", "category": IT, "criterionIds": ["react", "tests"],
-             "description": ["Phát triển React và viết kiểm thử tự động."]},
-            {"id": "frontend-2", "category": IT, "criterionIds": ["react"],
-             "description": ["Xây dựng giao diện web bằng React và TypeScript."]},
-            {"id": "marketing-1", "category": "Marketing", "criterionIds": ["seo"],
-             "description": ["Lập kế hoạch SEO cho trang thương mại điện tử."]},
-        ],
-    }
-    file = tmp_path / "criteria.json"
-    file.write_text(json.dumps(corpus, ensure_ascii=False), encoding="utf-8-sig")
-    subprocess.run(
-        [sys.executable, "-m", "backend.criteria", "import", str(file)],
-        env={**os.environ, "DATABASE_URL": app.state.settings.database_url},
-        check=True,
-        timeout=45,
-    )
-    body = {**BODY, "description": ["Xây dựng giao diện React và TypeScript, viết kiểm thử cho các thành phần giao diện."]}
-    response = client.post(ENDPOINT, json=body, headers=headers("recruiter"))
+def test_jina_default_vectors_are_normalized_and_restored_to_input_order():
+    def respond(request):
+        assert str(request.url) == EMBEDDING_URL
+        assert request.headers["Authorization"] == "Bearer test-key"
+        assert json.loads(request.content) == {"model": MODEL_NAME, "input": ["Alpha Beta", "Gamma"]}
+        return httpx.Response(200, json={"model": MODEL_NAME, "data": [
+            {"index": 1, "embedding": [0, 7, *([0] * (DIMENSIONS - 2))]},
+            {"index": 0, "embedding": [3, 0, *([0] * (DIMENSIONS - 2))]},
+        ]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        result = CriterionEmbedder("test-key", client).embed([" Alpha\nBeta ", "Gamma"], query=True)
+    assert result.shape == (2, DIMENSIONS)
+    assert result[:, :2].tolist() == [[1, 0], [0, 1]]
+
+
+def test_import_jina_db_reuses_canonical_vectors_and_validates_model(app, client, tmp_path):
+    source = tmp_path / "jobs_jina.db"
+    criteria = [("React", 0.9), ("Excel", 0.6)]
+    embedder = FakeEmbedder(dict(criteria))
+    vectors = embedder.embed([name for name, _ in criteria], query=False)
+    app.state.criteria_embedder = FakeEmbedder({})
+    with closing(sqlite3.connect(source)) as db, db:
+        db.executescript("""
+            CREATE TABLE jobs (job_id TEXT PRIMARY KEY, category TEXT, model_name TEXT, dim INTEGER, embedding BLOB);
+            CREATE TABLE canonical_skills (id INTEGER PRIMARY KEY, skill_text TEXT, model_name TEXT, dim INTEGER, embedding BLOB);
+            CREATE TABLE job_canonical_skills (job_id TEXT, skill_id INTEGER);
+        """)
+        db.executemany("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", [
+            ("frontend", "INFORMATION-TECHNOLOGY", MODEL_NAME, DIMENSIONS, vectors[0].tobytes()),
+            ("other", "SALES", MODEL_NAME, DIMENSIONS, vectors[1].tobytes()),
+        ])
+        db.executemany("INSERT INTO canonical_skills VALUES (?, ?, ?, ?, ?)", [
+            (id_, name, MODEL_NAME, DIMENSIONS, vector.tobytes())
+            for id_, ((name, _), vector) in enumerate(zip(criteria, vectors, strict=True), start=1)
+        ])
+        db.executemany("INSERT INTO job_canonical_skills VALUES (?, ?)", [("frontend", 1), ("frontend", 1), ("other", 2)])
+
+    before = source.read_bytes()
+    assert import_jina_index(app.state.sessions, source) == (2, 2, 2)
+    assert source.read_bytes() == before
+    assert not app.state.criteria_embedder.calls
+    response = client.post(SKILLS_ENDPOINT, json={"description": ["Tìm kỹ năng"]}, headers=headers("recruiter"))
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data["status"] == "ok"
-    assert data["totalJobs"] == 2
-    assert [(item["id"], item["jobCount"]) for item in data["items"]] == [("react", 2), ("tests", 1)]
-    skills = client.post(SKILLS_ENDPOINT, json={"description": body["description"]}, headers=headers("recruiter"))
-    assert skills.status_code == 200, skills.text
-    assert skills.json()["similarJobs"] == 3
-    assert skills.json()["popular"][0]["skillName"] == "React"
-    assert skills.json()["popular"][0]["similarJobCount"] == 2
+    assert data["similarJobs"] == 2
+    assert [(item["skillName"], item["similarJobCount"]) for item in data["popular"]] == [("React", 1), ("Excel", 1)]
+    edited = client.post(ENDPOINT, json=BODY, headers=headers("recruiter"))
+    assert edited.json()["items"][0]["text"] == "Kỹ năng React"
+
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE jobs SET model_name = 'different' WHERE job_id = 'frontend'")
+    with pytest.raises(ValueError, match="1024 chiều"):
+        import_jina_index(app.state.sessions, source)
+    with app.state.sessions.begin() as db:
+        index = db.get(CriterionSuggestionIndex, text_key(IT))
+        assert index.items[0]["skillName"] == "React"
+        index.model_version = "old-embedding-model"
+    app.state.criteria_embedder.calls.clear()
+    rejected = client.post(SKILLS_ENDPOINT, json={"description": ["Tìm kỹ năng"]}, headers=headers("recruiter"))
+    assert rejected.status_code == 503
+    assert "nạp lại" in rejected.json()["detail"]
+    assert not app.state.criteria_embedder.calls
