@@ -16,7 +16,6 @@ from backend.routes.applications import csv_safe
 from backend.rubric import evaluate_screening
 from backend.schemas import AIResult, RequirementMatch
 from .conftest import headers
-from .fakes import FakeAnalyzer
 from .test_workflows import apply, process
 
 

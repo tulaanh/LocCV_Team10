@@ -168,7 +168,7 @@ def test_benchmark_run_validates_cache_and_preserves_shared_budget(app, tmp_path
     output = tmp_path / "predictions.json"
     asyncio.run(benchmark.run([case], output, "dev"))
     first = json.loads(output.read_text(encoding="utf-8"))
-    assert first["records"][0]["recommendation"] == "interview" and app.state.analyzer.calls == 1
+    assert first["records"][0]["recommendation"] == "interview" and app.state.analyzer.analyze.await_count == 1
     asyncio.run(benchmark.run([case], output, "dev"))
     second = json.loads(output.read_text(encoding="utf-8"))
-    assert second["records"][0]["cached"] and app.state.analyzer.calls == 1
+    assert second["records"][0]["cached"] and app.state.analyzer.analyze.await_count == 1

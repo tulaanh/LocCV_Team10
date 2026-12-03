@@ -16,6 +16,10 @@ export function JobDetail({ id }: { id: string }) {
     [saving, setSaving] = useState(false);
   const [relatedError, setRelatedError] = useState(false);
   const [open, setOpen] = useState(false);
+  const [savedCVs, setSavedCVs] = useState<CV[]>([]);
+  const [savedCVsLoaded, setSavedCVsLoaded] = useState(false);
+  const [appliedApp, setAppliedApp] = useState<Application | null>(null);
+  const [appliedChecked, setAppliedChecked] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setJob(null);
@@ -47,6 +51,47 @@ export function JobDetail({ id }: { id: string }) {
       });
     return () => controller.abort();
   }, [id, user?.id]);
+  useEffect(() => {
+    setAppliedApp(null);
+    if (user?.role !== "candidate") {
+      setAppliedChecked(true);
+      return;
+    }
+    setAppliedChecked(false);
+    const controller = new AbortController();
+    api<Page<Application>>(
+      `/me/applications?jobId=${encodeURIComponent(id)}&pageSize=1`,
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setAppliedApp(result.items.find((item) => item.jobId === id) ?? null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setAppliedChecked(true);
+      });
+    return () => controller.abort();
+  }, [id, user?.id, user?.role]);
+  useEffect(() => {
+    setSavedCVs([]);
+    if (user?.role !== "candidate") {
+      setSavedCVsLoaded(true);
+      return;
+    }
+    setSavedCVsLoaded(false);
+    const controller = new AbortController();
+    void api<Page<CV>>("/cvs?pageSize=20", { signal: controller.signal })
+      .then((value) => {
+        if (!controller.signal.aborted) setSavedCVs(value.items);
+      })
+      .catch(() => {}) // Upload/text submission remains available if the optional library cannot load.
+      .finally(() => {
+        if (!controller.signal.aborted) setSavedCVsLoaded(true);
+      });
+    return () => controller.abort();
+  }, [user?.id, user?.role]);
   async function toggleSave() {
     setSaving(true);
     setError("");
@@ -93,13 +138,22 @@ export function JobDetail({ id }: { id: string }) {
                 <div className="detail-actions">
                   {user?.role === "candidate" ? (
                     <>
-                      <button
-                        className="primary"
-                        disabled={!job.isOpen}
-                        onClick={() => setOpen(true)}
-                      >
-                        Ứng tuyển ngay
-                      </button>
+                      {appliedApp ? (
+                        <a
+                          className="primary"
+                          href={`#/history?applicationId=${encodeURIComponent(appliedApp.id)}`}
+                        >
+                          Đã ứng tuyển · Xem hồ sơ
+                        </a>
+                      ) : (
+                        <button
+                          className="primary"
+                          disabled={!job.isOpen || !appliedChecked}
+                          onClick={() => setOpen(true)}
+                        >
+                          {appliedChecked ? "Ứng tuyển ngay" : "Đang kiểm tra…"}
+                        </button>
+                      )}
                       <button
                         className="save-job"
                         disabled={saving}
@@ -184,7 +238,12 @@ export function JobDetail({ id }: { id: string }) {
           title={`Ứng tuyển — ${job.title}`}
           onClose={() => setOpen(false)}
         >
-          <ApplyForm job={job} />
+          <ApplyForm
+            job={job}
+            savedCVs={savedCVs}
+            savedCVsLoaded={savedCVsLoaded}
+            onSubmitted={(created) => setAppliedApp(created)}
+          />
         </Modal>
       )}
     </main>
@@ -204,21 +263,31 @@ function DetailList({ title, items }: { title: string; items: string[] }) {
   ) : null;
 }
 
-function ApplyForm({ job }: { job: Job }) {
+function ApplyForm({
+  job,
+  savedCVs,
+  savedCVsLoaded,
+  onSubmitted,
+}: {
+  job: Job;
+  savedCVs: CV[];
+  savedCVsLoaded: boolean;
+  onSubmitted?: (application: Application) => void;
+}) {
   const {aiService, aiEnabled} = useAuth();
   const [file, setFile] = useState<File | null>(null),
     [cv, setCV] = useState<CV | null>(null);
   const [cvMethod, setCVMethod] = useState<"file" | "text" | "saved">("file"),
     [cvText, setCVText] = useState("");
-  const [savedCVs, setSavedCVs] = useState<CV[]>([]), [savedId, setSavedId] = useState("");
+  const [savedId, setSavedId] = useState(() => savedCVs[0]?.id || "");
   const [stage, setStage] = useState<"upload" | "submit" | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
-    void api<Page<CV>>("/cvs?pageSize=20", { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) { setSavedCVs(value.items); setSavedId(value.items[0]?.id || ""); } })
-      .catch(() => {}); // Upload/text submission remains available if the optional library cannot load.
-    return () => controller.abort();
-  }, []);
+    setSavedId((current) =>
+      current && savedCVs.some((item) => item.id === current)
+        ? current
+        : savedCVs[0]?.id || "",
+    );
+  }, [savedCVs]);
   const [cover, setCover] = useState(""),
     [agreed, setAgreed] = useState(false),
     [ai, setAI] = useState(false);
@@ -266,11 +335,12 @@ function ApplyForm({ job }: { job: Job }) {
       }
       setCV(uploaded);
       setStage("submit");
-      await api<Application>(
+      const created = await api<Application>(
         `/jobs/${job.id}/applications`,
         json("POST", { cvId: uploaded.id, cover, agreed, aiConsent: ai }),
       );
       setSuccess(true);
+      onSubmitted?.(created);
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -295,26 +365,32 @@ function ApplyForm({ job }: { job: Job }) {
     );
   return (
     <form className="stack-form" onSubmit={submit}>
-      <ChoiceCards label="Phương thức nhập CV" value={cvMethod} disabled={busy || !!cv} onChange={value => { setCVMethod(value as "file" | "text" | "saved"); setError(""); }} options={[
-        {value: "file", label: "Tải file CV", description: "Dùng CV có sẵn ở định dạng PDF hoặc DOCX."},
-        {value: "text", label: "Nhập nội dung CV", description: "Dán văn bản khi chưa có file hoặc muốn tránh lỗi OCR."},
-        ...(savedCVs.length ? [{value: "saved", label: "Dùng CV đã lưu", description: "Chọn từ thư viện của bạn, không cần tải lên và đọc lại file."}] : []),
-      ]} />
-      {cvMethod === "file" ? (
-        <>
-          <p className="muted">Ưu tiên file có chữ rõ nét; với PDF scan, bạn nên chọn Nhập nội dung CV.</p>
-          <FilePicker label="Chọn CV" required disabled={busy || !!cv} onFiles={files => { setFile(files[0] || null); setError(""); }} />
-        </>
-      ) : cvMethod === "saved" ? (
-        <><ChoiceSelect label="CV trong thư viện" value={savedId} disabled={busy || !!cv} onChange={setSavedId} options={savedCVs.map(item => ({value: item.id, label: item.filename}))} /><p className="muted">Hiển thị tối đa 20 CV gần nhất. <a href="#/profile">Quản lý thư viện CV ↗</a></p></>
+      {!savedCVsLoaded ? (
+        <Loading />
       ) : (
-        <label>
-          Nội dung CV
-          <textarea required disabled={busy || !!cv} value={cvText} rows={8}
-            onChange={(event) => { setCVText(Array.from(event.target.value).slice(0, 30000).join("")); setError(""); }}
-            placeholder="Nhập kinh nghiệm, kỹ năng và học vấn của bạn" />
-          <small>{Array.from(cvText).length}/30.000 ký tự · Tối thiểu 30 ký tự</small>
-        </label>
+        <>
+          <ChoiceCards label="Phương thức nhập CV" value={cvMethod} disabled={busy || !!cv} onChange={value => { setCVMethod(value as "file" | "text" | "saved"); setError(""); }} options={[
+            {value: "file", label: "Tải file CV", description: "Dùng CV có sẵn ở định dạng PDF hoặc DOCX."},
+            {value: "text", label: "Nhập nội dung CV", description: "Dán văn bản khi chưa có file hoặc muốn tránh lỗi OCR."},
+            ...(savedCVs.length ? [{value: "saved", label: "Dùng CV đã lưu", description: "Chọn từ thư viện của bạn, không cần tải lên và đọc lại file."}] : []),
+          ]} />
+          {cvMethod === "file" ? (
+            <>
+              <p className="muted">Ưu tiên file có chữ rõ nét; với PDF scan, bạn nên chọn Nhập nội dung CV.</p>
+              <FilePicker label="Chọn CV" required disabled={busy || !!cv} onFiles={files => { setFile(files[0] || null); setError(""); }} />
+            </>
+          ) : cvMethod === "saved" ? (
+            <><ChoiceSelect label="CV trong thư viện" value={savedId} disabled={busy || !!cv} onChange={setSavedId} options={savedCVs.map(item => ({value: item.id, label: item.filename}))} /><p className="muted">Hiển thị tối đa 20 CV gần nhất. <a href="#/profile">Quản lý thư viện CV ↗</a></p></>
+          ) : (
+            <label>
+              Nội dung CV
+              <textarea required disabled={busy || !!cv} value={cvText} rows={8}
+                onChange={(event) => { setCVText(Array.from(event.target.value).slice(0, 30000).join("")); setError(""); }}
+                placeholder="Nhập kinh nghiệm, kỹ năng và học vấn của bạn" />
+              <small>{Array.from(cvText).length}/30.000 ký tự · Tối thiểu 30 ký tự</small>
+            </label>
+          )}
+        </>
       )}
       {cv && (
         <p className="muted">

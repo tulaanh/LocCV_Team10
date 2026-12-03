@@ -42,7 +42,7 @@ Khóa NineRouter chỉ nằm trong `.env`/Render secrets, không được trả 
 
 Đặt `AI_PROVIDER=gemini`, sau đó cấu hình khóa/model Google như dưới đây. Các biến NineRouter không được dùng trong chế độ này.
 
-Tạo API key trong Google AI Studio, đặt `GEMINI_API_KEY`. `GEMINI_MODEL` mặc định `gemini-3.8-flash`; nếu tài khoản không có model/hạn mức, thay bằng model structured-output khả dụng rồi chạy preflight. Không tự bật thanh toán để giải quyết lỗi quota.
+Tạo API key trong Google AI Studio, đặt `GEMINI_API_KEY`. `GEMINI_MODEL` mặc định `gemini-3.5-flash-lite`; nếu tài khoản không có model/hạn mức, thay bằng model structured-output khả dụng rồi chạy preflight. Không tự bật thanh toán để giải quyết lỗi quota.
 
 ```powershell
 python -m backend.check_services --test-ai

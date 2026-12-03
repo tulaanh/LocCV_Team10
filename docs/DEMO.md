@@ -48,4 +48,4 @@ Nêu giới hạn: OCR local tối đa 5 trang/45 giây và có thể sai dấu 
 
 Mở tin có kết quả → Xem giải thích → Xem CV và yêu cầu dùng để đánh giá. Đối chiếu bằng chứng với văn bản và file gốc, nhập điểm người kiểm tra, chọn nhận định và ghi cơ sở. Lưu đối chiếu, đóng hộp thoại để xem số hồ sơ được kiểm tra và độ lệch điểm cập nhật trên dashboard. Điểm AI và trạng thái tuyển dụng không bị thay đổi. Mở Về AI để giải thích cách tính điểm cho người nghe.
 
-Ngày 11/11/2026 hạn mức 20 lượt/ngày đã dùng hết trong bộ đánh giá. Khi demo trước lúc đặt lại, trình bày kết quả đã có hoặc video E2E có nhãn giả lập; không gọi điểm FakeAnalyzer là kết quả model thật. Video chức năng đóng gói trong artifacts/demo.
+Ngày 11/11/2026 hạn mức 20 lượt/ngày đã dùng hết trong bộ đánh giá. Khi demo trước lúc đặt lại, trình bày kết quả đã có hoặc video E2E có nhãn giả lập; không gọi kết quả giả lập là kết quả model thật. Video chức năng đóng gói trong artifacts/demo.

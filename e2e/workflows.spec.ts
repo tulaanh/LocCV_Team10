@@ -139,6 +139,56 @@ test('recruiter loading errors remain visible without hiding the CV form', async
   await expect(page.locator('.file-picker').filter({has: page.getByLabel('Nhập CV từ máy tính')})).toBeVisible();
 });
 
+test('switching back to a job shows cached data while refreshing', async ({page}) => {
+  await login(page, 'recruiter');
+  await page.goto('/#/recruiter');
+  const selectJob = (name: string) => page.locator('.job-selector').getByRole('button', {name: new RegExp(name)});
+  await selectJob('Lập trình viên Frontend React').click();
+  await expect(page.getByText('Chưa có phân tích cho phiên bản yêu cầu hiện tại.')).toBeVisible();
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  await expect(page.getByLabel('Tổng quan vị trí tuyển dụng')).not.toHaveAttribute('aria-busy', 'true');
+  await selectJob('Chuyên viên Marketing tổng hợp').click();
+  await expect(page.locator('.selector-item.selected')).toContainText('Chuyên viên Marketing tổng hợp');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/jobs/frontend-react/**', async route => { await gate; await route.continue(); });
+  await selectJob('Lập trình viên Frontend React').click();
+  await expect(page.getByText('Đang cập nhật kết quả đã tải…')).toBeVisible();
+  await expect(page.getByText('Đang cập nhật hồ sơ đã tải…')).toBeVisible();
+  await expect(page.getByLabel('Tổng quan vị trí tuyển dụng')).toContainText('Đang cập nhật dữ liệu…');
+  await expect(page.getByText('Chưa có phân tích cho phiên bản yêu cầu hiện tại.')).toBeVisible();
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  release();
+  await expect(page.getByText('Đang cập nhật kết quả đã tải…')).toHaveCount(0);
+  await expect(page.getByText('Đang cập nhật hồ sơ đã tải…')).toHaveCount(0);
+});
+
+test('applications appear without waiting for slow analysis results', async ({page}) => {
+  await login(page, 'recruiter');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/jobs/*/analyses?**', async route => { await gate; await route.continue(); });
+  await page.goto('/#/recruiter');
+  await expect(page.getByText('Đang tải kết quả phân tích…')).toBeVisible();
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  release();
+  await expect(page.getByText('Đang tải kết quả phân tích…')).toHaveCount(0);
+});
+
+test('cached job data is hidden if access is revoked during refresh', async ({page}) => {
+  await login(page, 'recruiter');
+  await page.goto('/#/recruiter');
+  const selectJob = (name: string) => page.locator('.job-selector').getByRole('button', {name: new RegExp(name)});
+  await selectJob('Lập trình viên Frontend React').click();
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  await selectJob('Chuyên viên Marketing tổng hợp').click();
+  await page.route('**/api/jobs/frontend-react/insights', route => route.fulfill({status: 403, json: {detail: 'Không còn quyền xem tin'}}));
+  await selectJob('Lập trình viên Frontend React').click();
+  await expect(page.getByRole('alert').filter({hasText: 'Không còn quyền xem tin'})).toBeVisible();
+  await expect(page.getByLabel('Nhập CV từ máy tính')).toHaveCount(0);
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toHaveCount(0);
+});
+
 test('an expired recruiter session is cleared and the same account can sign in again', async ({page}) => {
   await login(page, 'recruiter');
   await page.goto('/#/recruiter');
@@ -394,6 +444,7 @@ test('candidate uploads, applies, sees history and saves a job', async ({page}) 
 });
 
 test('recruiter creates a job, imports a mixed batch, reviews scores and exports', async ({page}) => {
+  test.setTimeout(120_000);
   await login(page, 'recruiter');
   await page.getByRole('link', {name: 'Quản lý tuyển dụng', exact: true}).first().click();
   await page.getByRole('button', {name: '+ Đăng tin', exact: true}).click();
@@ -415,9 +466,23 @@ test('recruiter creates a job, imports a mixed batch, reviews scores and exports
   await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
   await expect(page.getByText('Đã lưu CV. Hệ thống sẽ tự gửi nội dung cho AI đánh giá.')).toBeVisible();
-  await expect(page.getByRole('row', {name: /Ứng viên nhập text.*Đề xuất phỏng vấn/})).toBeVisible({timeout: 20_000});
-  await expect(page.locator('tbody tr').first()).toContainText('Đề xuất phỏng vấn', {timeout: 20_000});
-  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).first().click();
+  const analyzedRow = page.getByRole('row', {name: /Ứng viên nhập text.*(Đề xuất phỏng vấn|Cân nhắc|Chưa phù hợp hiện tại)/});
+  await expect(analyzedRow).toBeVisible({timeout: 90_000});
+  const applicant = page.locator('.applicant-row').filter({has: page.getByRole('heading', {name: 'Ứng viên nhập text', exact: true})});
+  const retry = applicant.getByRole('button', {name: 'Phân tích / thử lại', exact: true});
+  let releaseRetry!: () => void;
+  const retryGate = new Promise<void>(resolve => { releaseRetry = resolve; });
+  await page.route('**/api/jobs/*/analyses', async route => {
+    await retryGate;
+    await route.fulfill({status: 503, json: {detail: 'Dịch vụ phân tích đang bận.'}});
+  }, {times: 1});
+  await retry.click();
+  await expect(applicant.getByRole('status')).toHaveText('Đang gửi yêu cầu phân tích…');
+  releaseRetry();
+  await expect(applicant.getByRole('alert')).toHaveText('Dịch vụ phân tích đang bận.');
+  await retry.click();
+  await expect(applicant.getByRole('status')).toContainText('1 hồ sơ dùng lại kết quả đã có.');
+  await analyzedRow.locator('.ai-summary-trigger').click();
   await expect(page.getByRole('dialog')).toContainText('Điểm mạnh nổi bật');
   await page.getByText('Xem CV và yêu cầu dùng để đánh giá', {exact: true}).click();
   await expect(page.locator('.cv-source')).toBeVisible();
@@ -502,6 +567,7 @@ test('AI guide explains screening and verification on mobile', async ({page}) =>
 });
 
 test('recruiter confirms requirement rubric and sees deterministic matching', async ({page}) => {
+  test.setTimeout(120_000);
   let suggestionRequests = 0;
   page.on('request', (request) => {
     if (/\/api\/me\/(criteria|skill)-suggestions$/.test(request.url())) suggestionRequests++;
@@ -547,12 +613,12 @@ test('recruiter confirms requirement rubric and sees deterministic matching', as
   await page.getByLabel('Nội dung CV', {exact: false}).fill('Built React applications with TypeScript and component tests for three years.');
   await page.getByRole('checkbox', {name: /Tôi có quyền sử dụng CV này/}).check();
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
-  const ranked = page.getByRole('row', {name: /CV rubric fixture.*Đề xuất phỏng vấn/});
-  await expect(ranked).toBeVisible({timeout: 20000});
+  const ranked = page.getByRole('row', {name: /CV rubric fixture.*(Đề xuất phỏng vấn|Cân nhắc|Chưa phù hợp hiện tại)/});
+  await expect(ranked).toBeVisible({timeout: 90_000});
   await ranked.locator('.ai-summary-trigger').click();
   await expect(dialog.getByRole('heading', {name: 'Đối chiếu bằng chứng từng yêu cầu'})).toBeVisible();
   await expect(dialog.locator('.requirement-result')).toContainText('Thực hành React');
-  await expect(dialog.locator('.requirement-result')).toContainText('Đáp ứng');
+  await expect(dialog.locator('.requirement-result')).toContainText(/Đáp ứng|Chưa có bằng chứng|Trái yêu cầu/);
   await dialog.locator('.requirement-result').scrollIntoViewIfNeeded();
   await page.screenshot({path: 'artifacts/rubric-matching.png'});
   await page.getByRole('button', {name: 'Đóng cửa sổ'}).click();

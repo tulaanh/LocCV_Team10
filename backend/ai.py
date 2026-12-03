@@ -177,8 +177,10 @@ def validate_evidence(result: AIResult, text: str, snapshot=None):
             raise ValueError("Requirement decision without evidence")
         if match.status != "met" and not match.missing:
             raise ValueError("Unmet requirement needs verification details")
-        if any(_norm_compare(quote) not in normalized for quote in match.evidence):
-            raise ValueError("Unsupported requirement evidence")
+        for quote in match.evidence:
+            normalized_quote = _norm_compare(quote)
+            if not any(char.isalnum() for char in normalized_quote) or normalized_quote not in normalized:
+                raise ValueError("Unsupported requirement evidence")
     for question in result.interviewQuestions:
         if question.requirementId and valid_ids and question.requirementId not in valid_ids:
             raise ValueError("Interview question references unknown criterion")
@@ -555,7 +557,6 @@ class AnalysisWorker:
         return True
 
     async def run(self):
-        self.recover()
         while True:
             try:
                 processed = await self.run_once()

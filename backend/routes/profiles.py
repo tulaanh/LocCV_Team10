@@ -44,10 +44,12 @@ def update_company(body: CompanyInput, user=Depends(recruiter), db=Depends(get_d
 
 
 @router.get("/me/applications")
-def my_applications(request: Request, applicationId: str | None = None, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
+def my_applications(request: Request, applicationId: str | None = None, jobId: str | None = None, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(candidate), db=Depends(get_db)):
     statement = select(Application).where(Application.candidate_id == user.id).order_by(Application.created_at.desc(), Application.id.desc())
     if applicationId:
         statement = statement.where(Application.id == applicationId)
+    if jobId:
+        statement = statement.where(Application.job_id == jobId)
     result = paginate_applications(db, statement, request.app.state.settings, page, pageSize)
     reached = {item["id"]: {"received", item["status"]} for item in result["items"]}
     if reached:

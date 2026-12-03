@@ -40,31 +40,31 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout>;
     let delay = 15000;
     const load = () => {
-      if (inFlight || !alive) return;
+      if (inFlight || controller.signal.aborted) return;
       if (document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
       inFlight = true;
-      return api<Page<Application>>(`/me/applications?page=${page}${applicationId ? "&applicationId=" + encodeURIComponent(applicationId) : ""}`)
+      return api<Page<Application>>(`/me/applications?page=${page}${applicationId ? "&applicationId=" + encodeURIComponent(applicationId) : ""}`, { signal: controller.signal })
         .then((result) => {
-          if (alive) {
+          if (!controller.signal.aborted) {
             setData(result);
             setError("");
             delay = aiEnabled !== false && result.items.some(item => item.analysis && ["pending", "running"].includes(item.analysis.status)) ? 2000 : 15000;
           }
         })
         .catch((reason) => {
-          if (alive) setError(reason.message);
-        }).finally(() => { inFlight = false; if (alive) timer = setTimeout(load, delay); });
+          if (!controller.signal.aborted && reason.name !== "AbortError") setError(reason.message);
+        }).finally(() => { inFlight = false; if (!controller.signal.aborted) timer = setTimeout(load, delay); });
     };
     void load();
     const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
     document.addEventListener("visibilitychange", visible);
     return () => {
-      alive = false;
+      controller.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
@@ -76,6 +76,11 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
     try {
       await api(`/applications/${item.id}`, { method: "DELETE" });
       setWithdrawing(null);
+      setData((old) => old ? {
+        ...old,
+        items: old.items.filter((row) => row.id !== item.id),
+        total: Math.max(0, old.total - 1),
+      } : old);
       setMessage("Đã rút hồ sơ ứng tuyển.");
       if (applicationId === item.id) {
         window.location.hash = "#/history";
@@ -117,7 +122,8 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
                 <p>{item.cv.filename}</p>
                 <div className="button-row">
                   <button
-                    className="text-button"
+                    type="button"
+                    className="secondary"
                     onClick={() =>
                       void downloadCV(item.cv.id).catch((reason) =>
                         setError(reason.message),
@@ -128,7 +134,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
                   </button>
                   <button
                     type="button"
-                    className="danger-button"
+                    className="danger-secondary"
                     disabled={busy}
                     onClick={() => {
                       setError("");
@@ -178,7 +184,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
           <p className="muted">
             Hồ sơ và kết quả sàng lọc AI gắn với lần nộp này sẽ bị xóa khỏi danh sách của nhà tuyển dụng. File CV vẫn được giữ trong thư viện CV của bạn.
           </p>
-          <div className="button-row">
+          <div className="button-row modal-actions">
             <button
               type="button"
               className="secondary"
@@ -189,7 +195,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
             </button>
             <button
               type="button"
-              className="danger-button"
+              className="danger-primary"
               disabled={busy}
               onClick={() => void withdraw(withdrawing)}
             >

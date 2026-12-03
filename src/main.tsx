@@ -47,7 +47,7 @@ function App() {
   else if (path === "/recruiter" || focusedRecruiter)
     content =
       user?.role === "recruiter" ? (
-        <RecruiterPage focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
+        <RecruiterPage key={user.id} focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
       ) : (
         <div className="empty">Chức năng dành cho nhà tuyển dụng.</div>
       );

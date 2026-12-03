@@ -137,4 +137,4 @@ Mở rộng 60–100 CV/JD được phép sử dụng, thêm tiếng Việt, nhi
 
 Đánh giá bằng chứng đúng ngữ nghĩa cần người kiểm tra đọc dự đoán riêng sau khi đã chốt nhãn; công cụ hiện chỉ kiểm tra trích dẫn tồn tại trong văn bản, chưa tự tính tỷ lệ hỗ trợ đúng ngữ nghĩa. Đánh giá ổn định nhiều lần, công bằng đối chứng, p50/p95 và chất lượng xếp hạng độc lập là các phép đo tiếp theo; chưa được công bố là đã đạt.
 
-Khi thuyết trình, trình bày rubric đã chốt, cách tạo nhãn, đồng thuận giữa người chấm, coverage, các chỉ số trên tập test và từng ca sai. Chỉ kết luận trong phạm vi dữ liệu thực sự đã đo. Bộ test phần mềm sử dụng FakeAnalyzer chỉ chứng minh pipeline, không chứng minh chất lượng AI.
+Khi thuyết trình, trình bày rubric đã chốt, cách tạo nhãn, đồng thuận giữa người chấm, coverage, các chỉ số trên tập test và từng ca sai. Chỉ kết luận trong phạm vi dữ liệu thực sự đã đo. Kiểm thử đơn vị với phản hồi mẫu chỉ chứng minh pipeline, không chứng minh chất lượng AI.

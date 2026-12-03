@@ -12,7 +12,8 @@ export function Logo() {
   );
 }
 export function Header({ path = "/" }: { path?: string }) {
-  const { user, logout } = useAuth();
+  const { user, loading, headerUser, logout } = useAuth();
+  const displayUser = user ?? headerUser;
   return (
     <header className="topbar">
       <div className="top-inner">
@@ -22,13 +23,13 @@ export function Header({ path = "/" }: { path?: string }) {
         <nav aria-label="Điều hướng chính">
           <a href="#/" aria-current={path === "/" || path.startsWith("/jobs/") ? "page" : undefined}>Việc làm</a>
           <a href="#/ai-guide" aria-current={path === "/ai-guide" ? "page" : undefined}>Về AI</a>
-          {user?.role === "candidate" && (
+          {displayUser?.role === "candidate" && (
             <>
               <a href="#/history" aria-current={path === "/history" ? "page" : undefined}>Hồ sơ đã nộp</a>
               <a href="#/saved" aria-current={path === "/saved" ? "page" : undefined}>Tin đã lưu</a>
             </>
           )}
-          {user?.role === "recruiter" && (
+          {displayUser?.role === "recruiter" && (
             <a href="#/recruiter" aria-current={path === "/recruiter" ? "page" : undefined}>Quản lý tuyển dụng</a>
           )}
         </nav>
@@ -47,6 +48,12 @@ export function Header({ path = "/" }: { path?: string }) {
                 Đăng xuất
               </button>
             </>
+          ) : loading && displayUser ? (
+            <a className="account-name" href="#/profile" aria-label="Hồ sơ tài khoản" aria-current={path === "/profile" ? "page" : undefined}>
+              <span className="account-full-name">{displayUser.name || displayUser.email}</span><span className="account-short-name">Hồ sơ</span>
+            </a>
+          ) : loading ? (
+            <span className="account-skeleton" aria-hidden="true" />
           ) : (
             <>
               <a href="#/login">Đăng nhập</a>

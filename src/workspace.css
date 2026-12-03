@@ -15,6 +15,13 @@ textarea:focus-visible {
 .top-inner nav {
   gap: 22px;
 }
+.account-skeleton {
+  display: inline-block;
+  width: 112px;
+  height: 18px;
+  border-radius: 999px;
+  background: #e9f0ec;
+}
 .hero {
   padding-bottom: 24px;
 }
@@ -77,6 +84,30 @@ textarea:focus-visible {
 }
 .secondary:hover {
   background: #d4efdf;
+}
+.danger-secondary {
+  background: #fdf1f0;
+  color: #ae3e36;
+  border: 1px solid #ecc6c2;
+  border-radius: 8px;
+  padding: 11px 15px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.danger-secondary:hover {
+  background: #f9e0de;
+}
+.danger-primary {
+  background: #c83b32;
+  color: #fff;
+  border: 1px solid #c83b32;
+  border-radius: 8px;
+  padding: 11px 15px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.danger-primary:hover {
+  background: #ae3028;
 }
 .danger-button {
   background: none;
@@ -389,6 +420,10 @@ td {
 }
 .application-list .panel {
   margin: 0;
+}
+.application-list .button-row,
+.modal-actions {
+  margin-top: 12px;
 }
 .auth-card select {
   margin-top: 7px;

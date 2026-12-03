@@ -5,8 +5,6 @@ from docx import Document
 from fastapi import HTTPException, Request
 
 from backend.auth import Identity
-from backend.rubric import derive_criteria
-from backend.schemas import AIResult, InterviewQuestion, RequirementMatch
 
 IDENTITIES = {
     "candidate": Identity("candidate-1", "candidate@example.invalid", "candidate", "Ứng viên thử"),
@@ -35,41 +33,6 @@ class MemoryStorage:
 
     def signed_url(self, path):
         return "https://storage.example.invalid/signed/" + path
-
-
-class FakeAnalyzer:
-    def __init__(self):
-        self.calls = 0
-
-    async def analyze(self, text, snapshot, model):
-        self.calls += 1
-        evidence = text.splitlines()[0]
-        criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
-        if not criteria:
-            criteria, _ = derive_criteria(snapshot or {"title": "Vị trí tuyển dụng", "requirements": [evidence]})
-        return AIResult(
-            extractedSkills=["React"],
-            requirementMatches=[
-                RequirementMatch(
-                    requirementId=row["id"],
-                    evidence=[evidence],
-                    missing=[],
-                    explanation="Kết quả giả lập dành riêng cho kiểm thử.",
-                    status="met",
-                )
-                for row in criteria
-            ],
-            strengths=["Có kinh nghiệm phù hợp với yêu cầu vị trí."],
-            concerns=["Cần phỏng vấn để xác minh thêm chi tiết dự án."],
-            interviewQuestions=[
-                InterviewQuestion(
-                    requirementId=criteria[0]["id"],
-                    question="Bạn có thể chia sẻ thêm về dự án React gần nhất của mình?",
-                    purpose="Xác minh vai trò và mức độ đóng góp thực tế.",
-                )
-            ],
-            summary="Kết quả giả lập kiểm thử, không phải đánh giá AI thật.",
-        )
 
 
 def docx_bytes(text="Synthetic candidate: React TypeScript developer with three years of experience and a tested frontend project."):

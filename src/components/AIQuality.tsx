@@ -4,6 +4,7 @@ import { dateLabel, recommendationDescriptions, recommendationLabels, statuses }
 import type { Analysis, ApplicationStatus, ScreeningCriterion, ScreeningRecommendation } from "../types";
 import { ErrorNotice, Loading } from "./Common";
 import { ChoiceCards } from "./Choices";
+import type { RecruiterCache } from "../lib/recruiterCache";
 
 type Insights = {
   total: number;
@@ -18,20 +19,26 @@ type Insights = {
   agreementRate: number | null;
 };
 
-export function RecruitmentInsights({ jobId, version }: { jobId: string; version: number }) {
-  const [data, setData] = useState<Insights | null>(null);
+export function RecruitmentInsights({ jobId, revision, version, cache, onAccessDenied }: { jobId: string; revision: number; version: number; cache: RecruiterCache; onAccessDenied: (message: string) => void }) {
+  const cacheKey = `${jobId}:${revision}:insights`;
+  const [data, setData] = useState<Insights | null>(() => cache.get<Insights>(cacheKey));
+  const [refreshing, setRefreshing] = useState(() => !!cache.get<Insights>(cacheKey));
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     const load = () => {
       if (document.visibilityState === "hidden") return;
+      const generation = cache.currentGeneration();
       void api<Insights>(`/jobs/${jobId}/insights`, { signal: controller.signal })
         .then((value) => {
+          if (controller.signal.aborted || generation !== cache.currentGeneration()) return;
+          cache.set(cacheKey, value, generation);
           setData(value);
           setError("");
+          setRefreshing(false);
         })
         .catch((reason) => {
-          if (reason.name !== "AbortError") setError(reason.message);
+          if (reason.name !== "AbortError") { if (reason.status === 401 || reason.status === 403) { cache.clear(); onAccessDenied(reason.message); } setError(reason.message); setRefreshing(false); }
         });
     };
     load();
@@ -40,7 +47,7 @@ export function RecruitmentInsights({ jobId, version }: { jobId: string; version
       controller.abort();
       clearInterval(timer);
     };
-  }, [jobId, version]);
+  }, [jobId, version, cache, cacheKey, onAccessDenied]);
   if (!data) return (
     <section className="recruitment-overview" aria-label="Tổng quan vị trí tuyển dụng" aria-busy={!error}>
       <div className="overview-header"><div><span className="section-kicker">TỔNG QUAN VỊ TRÍ</span><h2>Hành trình của từng hồ sơ</h2></div><span className="live-label">Dữ liệu từ hệ thống</span></div>
@@ -62,7 +69,7 @@ export function RecruitmentInsights({ jobId, version }: { jobId: string; version
           <span className="section-kicker">TỔNG QUAN VỊ TRÍ</span>
           <h2>Hành trình của từng hồ sơ</h2>
         </div>
-        <span className="live-label">Dữ liệu từ hệ thống</span>
+        <span className="live-label">{refreshing ? "Đang cập nhật dữ liệu…" : "Dữ liệu từ hệ thống"}</span>
       </div>
       {error && <div className="overview-error"><ErrorNotice message={error} /></div>}
       <div className="overview-numbers">

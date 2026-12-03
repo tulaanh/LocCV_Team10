@@ -86,14 +86,14 @@ def test_apply_analyze_permissions_cache_and_revision(client, app, job, cv, job_
     assert client.delete(f"/api/cvs/{cv['id']}", headers=headers()).status_code == 409
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"), json={"applicationIds": []})
     assert not process(app)
-    assert app.state.analyzer.calls == 1
+    assert app.state.analyzer.analyze.await_count == 1
     changed = {**job_body, "requirements": ["React, TypeScript, accessibility"]}
     assert client.put(f"/api/jobs/{job['id']}", headers=headers("recruiter"), json=changed).json()["revision"] == 2
     assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["total"] == 0
     assert client.get("/api/me/applications", headers=headers()).json()["items"][0]["analysis"]["stale"]
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"), json={"applicationIds": [application['id']]})
     assert process(app)
-    assert app.state.analyzer.calls == 2
+    assert app.state.analyzer.analyze.await_count == 2
     assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]["revision"] == 2
 
 
@@ -114,19 +114,19 @@ def test_manual_review_status_and_closed_job(client, app, job, cv):
 def test_candidate_can_submit_multiple_and_identical_cvs_to_same_job(client, app, job, cv):
     first = apply(client, job, cv)
     assert process(app)
-    assert app.state.analyzer.calls == 1
+    assert app.state.analyzer.analyze.await_count == 1
 
     second = apply(client, job, cv)
     assert second["id"] != first["id"]
     assert second["analysis"]["status"] == "completed"
-    assert not process(app) and app.state.analyzer.calls == 1
+    assert not process(app) and app.state.analyzer.analyze.await_count == 1
 
     duplicate_upload = client.post("/api/cvs", files={"file": ("candidate-copy.docx", docx_bytes())}, headers=headers())
     assert duplicate_upload.status_code == 201, duplicate_upload.text
     third = apply(client, job, duplicate_upload.json())
     assert third["id"] not in {first["id"], second["id"]}
     assert third["analysis"]["status"] == "completed"
-    assert app.state.analyzer.calls == 1
+    assert app.state.analyzer.analyze.await_count == 1
 
     assert client.get("/api/me/applications", headers=headers()).json()["total"] == 3
     assert client.get(f"/api/jobs/{job['id']}/applications", headers=headers("recruiter")).json()["total"] == 3
@@ -310,6 +310,7 @@ def test_recruiter_inbox_application_analysis_and_permissions(client, app, job, 
 
 
 def test_recruiter_inbox_ai_failure_and_retry(client, app, job, cv):
+    original_analyzer = app.state.analyzer
     class Failure:
         async def analyze(self, text, snapshot, model):
             raise ValueError("synthetic failure")
@@ -318,8 +319,7 @@ def test_recruiter_inbox_ai_failure_and_retry(client, app, job, cv):
     assert process(app)
     inbox = "/api/me/notifications"
     assert client.get(inbox, headers=headers("recruiter")).json()["items"][0]["kind"] == "analysis_failed"
-    from .fakes import FakeAnalyzer
-    app.state.analyzer = FakeAnalyzer()
+    app.state.analyzer = original_analyzer
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"),
                 json={"applicationIds": [application["id"]]})
     assert process(app)

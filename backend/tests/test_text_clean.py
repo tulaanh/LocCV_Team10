@@ -164,6 +164,13 @@ def test_validate_evidence_still_rejects_fabricated_or_altered_quotes():
         )
 
 
+@pytest.mark.parametrize("quote", ["...", "---", "/", "\u200b"])
+def test_validate_evidence_rejects_quotes_without_content(quote):
+    snapshot = {"criteria": [{"id": "SKL-7", "importance": "preferred"}]}
+    with pytest.raises(ValueError, match="Unsupported requirement evidence"):
+        validate_evidence(_make_result([quote]), "Kinh nghiệm React / TypeScript.", snapshot)
+
+
 def test_read_pdf_falls_back_to_pypdf_when_pypdfium2_has_garbled_characters(monkeypatch):
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf)

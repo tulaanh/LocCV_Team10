@@ -10,6 +10,7 @@ import { CompanyEditor } from "../components/CompanyEditor";
 import { FilePicker } from "../components/FilePicker";
 import {useAuth} from "../auth";
 import { api, downloadCSV, downloadCV, json } from "../lib/api";
+import { RecruiterCache } from "../lib/recruiterCache";
 import {
   analysisStatuses,
   categories,
@@ -56,6 +57,7 @@ type JobEditor =
   | { kind: "edit"; job: Job };
 
 export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJobId?: string; focusedApplicationId?: string }) {
+  const cache = useRef(new RecruiterCache()).current;
   const [company, setCompany] = useState<Company | null>(null),
     [jobs, setJobs] = useState<Page<Job> | null>(null);
   const [page, setPage] = useState(1),
@@ -91,6 +93,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
   async function close(job: Job) {
     try {
       await api(`/jobs/${job.id}/close`, { method: "POST" });
+      cache.clear();
       setVersion((value) => value + 1);
     } catch (reason) {
       setError((reason as Error).message);
@@ -182,6 +185,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
                   key={`${selected.id}-${selected.revision}`}
                   job={selected}
                   focusedApplicationId={focusedApplicationId}
+                  cache={cache}
                 />
               ) : (
                 <div className="empty">
@@ -200,6 +204,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
           <CompanyEditor
             initial={company}
             onDone={() => {
+              cache.clear();
               setShowCompany(false);
               setVersion((value) => value + 1);
             }}
@@ -235,6 +240,7 @@ export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJ
             initial={editing.kind === "edit" ? editing.job : null}
             postingMode={editing.kind === "create" ? editing.mode : undefined}
             onDone={() => {
+              cache.clear();
               setEditing(null);
               setVersion((value) => value + 1);
             }}
@@ -481,12 +487,14 @@ function unmetRequiredCriteria(item: Analysis) {
     );
 }
 
-function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedApplicationId?: string }) {
+function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; focusedApplicationId?: string; cache: RecruiterCache }) {
   const {aiService, aiEnabled} = useAuth();
+  const cachePrefix = `${job.id}:${job.revision}:`;
+  const applicationPath = (page: number) => `/jobs/${job.id}/applications?page=${page}${focusedApplicationId ? "&applicationId=" + encodeURIComponent(focusedApplicationId) : ""}`;
   const [applications, setApplications] = useState<Page<Application> | null>(
-      null,
+      () => cache.get<Page<Application>>(cachePrefix + applicationPath(1)),
     ),
-    [analyses, setAnalyses] = useState<AnalysisPage | null>(null);
+    [analyses, setAnalyses] = useState<AnalysisPage | null>(() => cache.get<AnalysisPage>(cachePrefix + `/jobs/${job.id}/analyses?page=1&bucket=all`));
   const [page, setPage] = useState(1),
     [rankPage, setRankPage] = useState(1),
     [version, setVersion] = useState(0);
@@ -496,7 +504,16 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [analysisFeedback, setAnalysisFeedback] = useState<{
+    applicationId: string | null;
+    state: "sending" | "error" | "done";
+    message: string;
+  } | null>(null);
+  const [applicationLoadError, setApplicationLoadError] = useState("");
+  const [analysisLoadError, setAnalysisLoadError] = useState("");
+  const [accessDenied, setAccessDenied] = useState("");
+  const [refreshingApplications, setRefreshingApplications] = useState(() => !!cache.get<Page<Application>>(cachePrefix + applicationPath(1)));
+  const [refreshingAnalyses, setRefreshingAnalyses] = useState(() => !!cache.get<AnalysisPage>(cachePrefix + `/jobs/${job.id}/analyses?page=1&bucket=all`));
   const [files, setFiles] = useState<File[]>([]),
     [authorized, setAuthorized] = useState(false),
     [result, setResult] = useState<Analysis | null>(null);
@@ -527,29 +544,40 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     let inFlight = false;
     let delay = 15000;
     const load = async () => {
-      if (inFlight || controller.signal.aborted) return;
+      if (inFlight || controller.signal.aborted || accessDenied) return;
       if (busy || document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
       inFlight = true;
       const generation = statusGeneration.current;
+      const cacheGeneration = cache.currentGeneration();
       const queryParams = new URLSearchParams({ page: String(rankPage), bucket: analysisFilter });
       if (debouncedQuery) queryParams.set("q", debouncedQuery);
+      const appsPath = applicationPath(page);
+      const analysisPath = `/jobs/${job.id}/analyses?${queryParams.toString()}`;
       try {
-        const [nextApplications, nextAnalyses] = await Promise.all([
-          api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}${focusedApplicationId ? "&applicationId=" + encodeURIComponent(focusedApplicationId) : ""}`, { signal: controller.signal }),
-          api<AnalysisPage>(`/jobs/${job.id}/analyses?${queryParams.toString()}`, { signal: controller.signal }),
+        await Promise.allSettled([
+          api<Page<Application>>(appsPath, { signal: controller.signal }).then(nextApplications => {
+            if (controller.signal.aborted || cacheGeneration !== cache.currentGeneration() || generation !== statusGeneration.current) return;
+            const value = { ...nextApplications, items: nextApplications.items.map(item => pendingStatuses.current.has(item.id) ? { ...item, status: pendingStatuses.current.get(item.id)! } : item) };
+            cache.set(cachePrefix + appsPath, value, cacheGeneration);
+            setApplications(value);
+            setRefreshingApplications(false);
+            setApplicationLoadError("");
+            setNames(previous => ({ ...previous, ...Object.fromEntries(nextApplications.items.map(item => [item.id, item.candidateName])) }));
+          }).catch(reason => {
+            if (!controller.signal.aborted) { if (reason.status === 401 || reason.status === 403) { cache.clear(); setAccessDenied(reason.message); } setApplicationLoadError(reason.message); setRefreshingApplications(false); }
+          }),
+          api<AnalysisPage>(analysisPath, { signal: controller.signal }).then(nextAnalyses => {
+            if (controller.signal.aborted || cacheGeneration !== cache.currentGeneration() || generation !== statusGeneration.current) return;
+            const value = { ...nextAnalyses, items: nextAnalyses.items.map(item => pendingStatuses.current.has(item.applicationId) ? { ...item, applicationStatus: pendingStatuses.current.get(item.applicationId)! } : item) };
+            cache.set(cachePrefix + analysisPath, value, cacheGeneration);
+            setAnalyses(value);
+            setRefreshingAnalyses(false);
+            setAnalysisLoadError("");
+            delay = aiEnabled !== false && nextAnalyses.counts.pending + nextAnalyses.counts.running > 0 ? 2000 : 15000;
+          }).catch(reason => {
+            if (!controller.signal.aborted) { if (reason.status === 401 || reason.status === 403) { cache.clear(); setAccessDenied(reason.message); } setAnalysisLoadError(reason.message); setRefreshingAnalyses(false); }
+          }),
         ]);
-        if (controller.signal.aborted) return;
-        if (generation === statusGeneration.current) {
-          setApplications({ ...nextApplications, items: nextApplications.items.map(item => pendingStatuses.current.has(item.id) ? { ...item, status: pendingStatuses.current.get(item.id)! } : item) });
-          setAnalyses({ ...nextAnalyses, items: nextAnalyses.items.map(item => pendingStatuses.current.has(item.applicationId) ? { ...item, applicationStatus: pendingStatuses.current.get(item.applicationId)! } : item) });
-        } else {
-          setAnalyses(nextAnalyses);
-        }
-        setLoadError("");
-        setNames(previous => ({ ...previous, ...Object.fromEntries(nextApplications.items.map(item => [item.id, item.candidateName])) }));
-        delay = aiEnabled !== false && nextAnalyses.counts.pending + nextAnalyses.counts.running > 0 ? 2000 : 15000;
-      } catch (reason) {
-        if (!controller.signal.aborted) setLoadError((reason as Error).message);
       } finally {
         inFlight = false;
         if (!controller.signal.aborted) timer = setTimeout(load, delay);
@@ -558,7 +586,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
     void load(); document.addEventListener("visibilitychange", visible);
     return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [job.id, page, rankPage, analysisFilter, debouncedQuery, version, busy, aiEnabled, focusedApplicationId]);
+  }, [job.id, job.revision, page, rankPage, analysisFilter, debouncedQuery, version, busy, aiEnabled, focusedApplicationId, cache, accessDenied]);
   async function importFiles(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -574,6 +602,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       return;
     }
     setBusy(true);
+    cache.clear();
     try {
       const form = new FormData();
       files.forEach((file) => form.append("files", file));
@@ -595,6 +624,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
+      cache.clear();
       setBusy(false);
     }
   }
@@ -607,6 +637,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       return;
     }
     setBusy(true);
+    cache.clear();
     try {
       const application = await api<Application>(
         `/jobs/${job.id}/cv-imports/text`,
@@ -622,24 +653,49 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
+      cache.clear();
       setBusy(false);
     }
   }
-  async function analyze(applicationIds: string[] = []) {
+  function renderAnalysisFeedback(applicationId: string | null) {
+    if (analysisFeedback?.applicationId !== applicationId) return null;
+    if (analysisFeedback.state === "error") return <ErrorNotice message={analysisFeedback.message} />;
+    return <p className="muted" role="status">{analysisFeedback.message}</p>;
+  }
+  async function analyze(applicationId: string | null = null) {
+    if (aiEnabled === false) {
+      setAnalysisFeedback({ applicationId, state: "error", message: "Phân tích AI đang tạm dừng. Hãy kiểm tra cấu hình AI ở máy chủ." });
+      return;
+    }
     setBusy(true);
+    cache.clear();
     setError("");
+    setMessage("");
+    setAnalysisFeedback({ applicationId, state: "sending", message: "Đang gửi yêu cầu phân tích…" });
+    const signal = AbortSignal.timeout(20000);
     try {
       const response = await api<{ skipped: number; items: Analysis[] }>(
         `/jobs/${job.id}/analyses`,
-        json("POST", { applicationIds }),
+        { ...json("POST", { applicationIds: applicationId ? [applicationId] : [] }), signal },
       );
       const completed = response.items.filter(item => item.status === "completed").length;
       const processing = response.items.filter(item => item.status === "pending" || item.status === "running").length;
-      setMessage(`${processing} hồ sơ chờ/đang xử lý; ${completed} hồ sơ dùng kết quả đã có. ${response.skipped} hồ sơ không đồng ý AI được giữ để xem thủ công.`);
+      const details = [
+        processing ? `Đã xác nhận yêu cầu phân tích cho ${processing} hồ sơ. Tiến độ được cập nhật tự động.` : "",
+        completed ? `${completed} hồ sơ dùng lại kết quả đã có. Bạn có thể mở phiếu sàng lọc để xem.` : "",
+        response.skipped ? `${response.skipped} hồ sơ chưa đồng ý dùng AI và cần xem thủ công.` : "",
+      ].filter(Boolean);
+      setAnalysisFeedback({ applicationId, state: "done", message: details.join(" ") || "Không có hồ sơ để phân tích." });
       setVersion((value) => value + 1);
     } catch (reason) {
-      setError((reason as Error).message);
+      const message = signal.aborted
+        ? "Máy chủ chưa phản hồi. Hãy kiểm tra trạng thái hồ sơ trước khi thử lại."
+        : reason instanceof TypeError
+          ? "Không kết nối được máy chủ. Hãy kiểm tra kết nối rồi thử lại."
+          : (reason as Error).message;
+      setAnalysisFeedback({ applicationId, state: "error", message });
     } finally {
+      cache.clear();
       setBusy(false);
     }
   }
@@ -651,6 +707,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     const previous = applications?.items.find(item => item.id === id)?.status
       ?? analyses?.items.find(item => item.applicationId === id)?.applicationStatus;
     if (!previous || previous === value || pendingStatuses.current.has(id)) return;
+    cache.clear();
     pendingStatuses.current.set(id, value); statusGeneration.current++;
     setSavingStatuses(old => ({ ...old, [id]: true })); setError(""); setMessage("");
     applyApplicationStatus(id, value);
@@ -662,6 +719,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       applyApplicationStatus(id, previous);
       setError(`Chưa xác nhận được thay đổi trạng thái: ${(reason as Error).message}`);
     } finally {
+      cache.clear();
       pendingStatuses.current.delete(id); statusGeneration.current++;
       setSavingStatuses(old => ({ ...old, [id]: false }));
       setVersion(old => old + 1);
@@ -678,9 +736,10 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
   const activeCandidateName = activeResult
     ? (activeResult.candidateName || activeApp?.candidateName || names[activeResult.applicationId] || "Hồ sơ")
     : "";
+  if (accessDenied) return <ErrorNotice message={accessDenied} />;
   return (
     <div className="workspace-stack">
-      <RecruitmentInsights jobId={job.id} version={version} />
+      <RecruitmentInsights jobId={job.id} revision={job.revision} version={version} cache={cache} onAccessDenied={setAccessDenied} />
       <section className="panel">
         <span className="section-kicker">
           {job.isOpen ? "ĐANG TUYỂN" : "ĐÃ ĐÓNG"} · YÊU CẦU V{job.revision}
@@ -757,7 +816,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
               disabled={busy || !applications?.total}
               onClick={() => void analyze()}
             >
-              Phân tích / thử lại
+              {analysisFeedback?.applicationId === null && analysisFeedback.state === "sending" ? "Đang gửi…" : "Phân tích / thử lại"}
             </button>
             <button
               className="text-button"
@@ -771,9 +830,12 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
             </button>
           </div>
         </div>
+        {renderAnalysisFeedback(null)}
+        {applications?.total === 0 && <p className="muted">Thêm hoặc nhận hồ sơ trước khi phân tích.</p>}
         <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản sàng lọc được dùng lại để tiết kiệm lượt.</p>
-        <ErrorNotice message={loadError} />
-        {!analyses && !loadError && <div className="section-loading analysis-loading" role="status">Đang tải kết quả phân tích…</div>}
+        {refreshingAnalyses && <p className="muted" role="status">Đang cập nhật kết quả đã tải…</p>}
+        <ErrorNotice message={analysisLoadError} />
+        {!analyses && !analysisLoadError && <div className="section-loading analysis-loading" role="status">Đang tải kết quả phân tích…</div>}
         {analyses && (
           <>
             <div className="stats-grid" role="group" aria-label="Lọc theo kết quả sàng lọc">
@@ -957,7 +1019,9 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
         <h2>Hồ sơ nhận được</h2>
         {focusedApplicationId && <a className="text-button" href="#/recruiter">Xem tất cả hồ sơ</a>}
         <p className="muted">Tiến độ sàng lọc do nhà tuyển dụng cập nhật: chờ sàng lọc → đang rà soát → hồ sơ tiềm năng → mời phỏng vấn hoặc chưa phù hợp. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
-        {!applications && !loadError && <div className="section-loading applications-loading" role="status">Đang tải hồ sơ…</div>}
+        {refreshingApplications && <p className="muted" role="status">Đang cập nhật hồ sơ đã tải…</p>}
+        <ErrorNotice message={applicationLoadError} />
+        {!applications && !applicationLoadError && <div className="section-loading applications-loading" role="status">Đang tải hồ sơ…</div>}
         {applications && (
           <>
             {focusedApplicationId && applications.items.length === 0 && <p>Không tìm thấy hồ sơ.</p>}
@@ -992,9 +1056,11 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
                     <button
                       className="text-button"
                       disabled={busy}
-                      onClick={() => void analyze([item.id])}
+                      onClick={() => void analyze(item.id)}
                     >
-                      {item.analysis?.stale
+                      {analysisFeedback?.applicationId === item.id && analysisFeedback.state === "sending"
+                        ? "Đang gửi…"
+                        : item.analysis?.stale
                         ? "Phân tích lại yêu cầu mới"
                         : "Phân tích / thử lại"}
                     </button>
@@ -1004,6 +1070,13 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
                     </span>
                   )}
                 </div>
+                {renderAnalysisFeedback(item.id)}
+                {item.analysis && !item.analysis.stale && item.analysis.status === "failed" && (
+                  <p className="notice">{item.analysis.error || "Phân tích gặp lỗi. Vui lòng thử lại."}</p>
+                )}
+                {item.analysis && !item.analysis.stale && (item.analysis.status === "pending" || item.analysis.status === "running") && (
+                  <p className="muted">{analysisStatuses[item.analysis.status]}</p>
+                )}
                 {item.analysis?.stale && (
                   <p className="notice">
                     Kết quả cũ thuộc yêu cầu v{item.analysis.revision} hoặc cấu hình AI trước đó;
@@ -1058,7 +1131,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
             </div>
           </div>
           <AnalysisDetail item={activeResult} />
-          <AIVerification key={activeResult.id} item={activeResult} onSaved={() => setVersion(value => value + 1)} />
+          <AIVerification key={activeResult.id} item={activeResult} onSaved={() => { cache.clear(); setVersion(value => value + 1); }} />
         </Modal>
       )}
     </div>

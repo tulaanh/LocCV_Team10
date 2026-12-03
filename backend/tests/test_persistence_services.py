@@ -9,6 +9,7 @@ from alembic.config import Config
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from backend.ai import AnalysisWorker
 from backend.auth import get_identity
@@ -20,7 +21,7 @@ from backend.main import create_app
 from backend.models import Analysis, CV, now
 from backend.schemas import AIResult
 from .conftest import headers
-from .fakes import FakeAnalyzer, fake_identity
+from .fakes import fake_identity
 from .test_workflows import apply, process
 
 
@@ -57,6 +58,41 @@ def test_cancelled_request_returns_task_to_queue(client, app, job, cv):
         assert task.status == "pending" and task.lease_owner is None
 
 
+def test_worker_processes_pending_task_after_startup_database_failure(client, app, job, cv, monkeypatch):
+    apply(client, job, cv)
+    worker = AnalysisWorker(app.state.sessions, app.state.analyzer, app.state.settings)
+    recover = worker.recover
+
+    def fail_first_recovery():
+        monkeypatch.setattr(worker, "recover", recover)
+        raise OperationalError(None, None, OSError("database unavailable"))
+
+    monkeypatch.setattr(worker, "recover", fail_first_recovery)
+
+    async def run_until_processed():
+        processed = asyncio.Event()
+        run_once = worker.run_once
+
+        async def observe_work():
+            result = await run_once()
+            if result:
+                processed.set()
+            return result
+
+        monkeypatch.setattr(worker, "run_once", observe_work)
+        task = asyncio.create_task(worker.run())
+        try:
+            await asyncio.wait_for(processed.wait(), timeout=8)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run_until_processed())
+    with app.state.sessions() as db:
+        assert db.scalar(select(Analysis)).status == "completed"
+
+
 def test_completed_cache_shared_for_identical_content(client, app, job, cv):
     apply(client, job, cv)
     assert process(app)
@@ -65,7 +101,7 @@ def test_completed_cache_shared_for_identical_content(client, app, job, cv):
     response = client.post(f"/api/jobs/{job['id']}/applications", headers=headers("other"), json={"cvId": uploaded['id'], "agreed": True, "aiConsent": True})
     assert response.status_code == 201, response.text
     assert response.json()["analysis"]["status"] == "completed"
-    assert not process(app) and app.state.analyzer.calls == 1
+    assert not process(app) and app.state.analyzer.analyze.await_count == 1
 
 
 def test_recreate_app_keeps_database_and_external_object_store(client, app, job, cv):

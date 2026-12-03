@@ -65,7 +65,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright chạy frontend đã build với backend/SQLite thật và dịch vụ ngoài giả lập **chỉ trong test server**. Không deploy `backend.tests.e2e_server`. Test không cần khóa hoặc tài khoản cloud, không đo chất lượng Gemini. Video/screenshot nằm trong `test-results/` và `artifacts/`.
+Playwright chạy frontend đã build với SQLite tạm, xác thực và lưu file giả lập **chỉ trong test server**. AI trong test server dùng Gemini thật theo `GEMINI_API_KEY` và `GEMINI_MODEL` trong `.env`; các ca có phân tích CV cần mạng, khóa hợp lệ và có thể tiêu hạn mức hoặc phát sinh phí. Hạn mức trong cơ sở dữ liệu tạm tách khỏi hạn mức của ứng dụng chính. Kết quả AI có thể thay đổi giữa các lần chạy. Không deploy `backend.tests.e2e_server`. Video/screenshot nằm trong `test-results/` và `artifacts/`.
 
 Tạo dữ liệu và đo AI thật:
 
@@ -113,7 +113,7 @@ Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển,
 
 ## Tối ưu tải dữ liệu và nộp CV
 
-Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET công khai được gộp khi trùng và lưu tạm trong RAM trình duyệt 15 giây (tối đa 40 truy vấn); thao tác ghi thành công xóa cache này. Không cache CV/hồ sơ riêng tư. Backend tải doanh nghiệp và kết quả phân tích theo lô, phân trang bảng xếp hạng bằng SQL; dùng chung HTTP connection pool cho Auth/Storage và gzip cho phản hồi lớn. Mỗi yêu cầu riêng tư vẫn xác minh token. Dashboard dùng endpoint tổng quan gộp và polling không chồng, dừng tải khi tab ẩn, cập nhật nhanh khi có AI đang xử lý.
+Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET công khai được gộp khi trùng và lưu tạm trong RAM trình duyệt 15 giây (tối đa 40 truy vấn); thao tác ghi thành công xóa cache này. Khi chuyển giữa các tin trong không gian nhà tuyển dụng, dữ liệu tổng quan, danh sách hồ sơ và kết quả phân tích vừa tải được giữ tạm trong RAM tối đa 15 giây để hiển thị ngay trong khi cập nhật lại. Bộ nhớ này chỉ tồn tại trong không gian của tài khoản hiện tại, được xóa khi rời trang hoặc khi thao tác làm thay đổi dữ liệu, và không lưu vào bộ nhớ trình duyệt lâu dài. Backend tải doanh nghiệp và kết quả phân tích theo lô, phân trang bảng xếp hạng bằng SQL; dùng chung HTTP connection pool cho Auth/Storage và gzip cho phản hồi lớn. Mỗi yêu cầu riêng tư vẫn xác minh token. Dashboard dùng endpoint tổng quan gộp và polling không chồng, dừng tải khi tab ẩn, cập nhật nhanh khi có AI đang xử lý.
 
 Ứng viên có thể chọn Dùng CV đã lưu trong form ứng tuyển để bỏ qua tải/đọc lại file; file mới vẫn được kiểm tra đầy đủ. Form hiển thị đang tải/đọc CV hoặc đang gửi hồ sơ thay vì phần trăm tiến độ giả. PDF scan vẫn cần OCR, thời gian còn phụ thuộc file, mạng và dịch vụ bên ngoài. Tiêu chí rubric trong JD được thu gọn mặc định, mở Cách hồ sơ được đánh giá để xem chi tiết.
 

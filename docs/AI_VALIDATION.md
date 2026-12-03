@@ -38,7 +38,7 @@ Pairwise accuracy = số cặp đúng thứ tự / số cặp có đủ kết qu
 - 3/15 CV thành công, còn 12 CV không có điểm vì hết ngân sách lượt nội bộ trước khi hoàn thành bộ đánh giá.
 - 2/27 cặp đủ kết quả; 2 cặp đúng. Pairwise accuracy trên phần có kết quả là 100%, coverage chỉ 7,41%; targetMet=false.
 - Không được trình bày kết quả này thành “AI chính xác 100%”. Chưa có kết quả thật cho hai nhóm Marketing và Sales trong lần này.
-- Hạn mức 20 lượt/ngày được giữ nguyên. Không xóa ai_usage, không thay điểm lỗi bằng điểm giả và không dùng FakeAnalyzer làm bằng chứng chất lượng AI thật.
+- Hạn mức 20 lượt/ngày được giữ nguyên. Không xóa ai_usage, không thay điểm lỗi bằng điểm giả và không dùng phản hồi mẫu trong kiểm thử đơn vị làm bằng chứng chất lượng AI thật.
 
 ## Quy trình đánh giá đầy đủ tiếp theo
 

@@ -21,7 +21,7 @@ class Settings:
     supabase_service_role_key: str = field(default=os.getenv("SUPABASE_SERVICE_ROLE_KEY", ""), repr=False)
     cv_bucket: str = os.getenv("SUPABASE_CV_BUCKET", "cvs")
     gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
-    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     gemini_job_draft_model: str = os.getenv("GEMINI_JOB_DRAFT_MODEL", "").strip()
     ai_provider: str = os.getenv("AI_PROVIDER", "gemini").strip().lower()
     nine_router_base_url: str = os.getenv("NINE_ROUTER_BASE_URL", "").strip().rstrip("/")
