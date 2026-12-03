@@ -21,40 +21,27 @@ Preflight chỉ tạo hoặc cập nhật bucket khi truyền `--setup-storage`,
 
 ## 3. Gemini
 
-### Dùng NineRouter thay cho Gemini trực tiếp
+Backend kết nối Gemini trực tiếp. Lưu khóa máy chủ trong `GEMINI_API_KEY`. `GEMINI_MODEL` chọn model phân tích CV và mặc định là `gemini-3.5-flash-lite`. Triển khai Gemini trong môi trường đủ điều kiện theo [điều khoản Gemini API](https://aistudio.google.com/docs/terms#age-requirements).
 
-Cấu hình hiện tại dùng NineRouter theo yêu cầu của chủ dự án:
+### Bật tạo JD
 
-```dotenv
-AI_PROVIDER=nine_router
-NINE_ROUTER_BASE_URL=https://nine-router-i15k.onrender.com/v1
-NINE_ROUTER_API_KEY=YOUR_SERVER_ONLY_KEY
-NINE_ROUTER_MODEL=HR-TECH
-```
+Quản trị viên đặt `GEMINI_API_KEY` và `GEMINI_JOB_DRAFT_MODEL=gemini-3.5-flash-lite` trên backend. `GEMINI_JOB_DRAFT_MODEL` để trống sẽ tắt tạo JD. Khóa chỉ lưu trong `.env` hoặc phần **Environment** của dịch vụ Render.
 
-`HR-TECH` là alias được endpoint này trả về qua `/v1/models`, không phải model ID dùng trực tiếp với Google. Backend gọi `/v1/chat/completions`, yêu cầu JSON Schema và xác minh lại kết quả/bằng chứng bằng Pydantic. Nếu upstream báo rõ không hỗ trợ JSON Schema, dùng JSON object kèm schema trong prompt và vẫn kiểm tra đầy đủ ở server. Không có fallback sang điểm giả.
+Sau khi chỉnh `.env`, khởi động lại backend. Trên Render, chọn **Save and deploy** để áp dụng biến cho bản đang chạy. Kiểm tra bằng cách mở **Đăng tin có AI**, chọn kỹ năng và bấm **Tạo JD bằng AI** với mô tả thử. [Thiết lập biến môi trường trên Render](https://render.com/docs/configure-environment-variables)
 
-Khóa NineRouter chỉ nằm trong `.env`/Render secrets, không được trả về `/api/config` hoặc đưa vào frontend. Model, provider và fingerprint endpoint nằm trong định danh task/cache để không dùng nhầm kết quả giữa hai dịch vụ. Tác vụ của cấu hình cũ không tự chạy qua provider mới; nhà tuyển dụng cần yêu cầu phân tích lại để tạo task phù hợp.
-
-`python -m backend.check_services --test-ai` và `python -m backend.evaluate` dùng provider đã chọn. Bước preflight đã xác minh một CV giả lập qua NineRouter; chưa thay thế việc đánh giá đủ 15 CV. Nội dung đồng ý gửi dữ liệu trên UI hiển thị provider hiện hành. Không suy đoán model phía sau alias hoặc cam kết chính sách dữ liệu của router.
-
-### Dùng Gemini trực tiếp
-
-Đặt `AI_PROVIDER=gemini`, sau đó cấu hình khóa/model Google như dưới đây. Các biến NineRouter không được dùng trong chế độ này.
-
-Tạo API key trong Google AI Studio, đặt `GEMINI_API_KEY`. `GEMINI_MODEL` mặc định `gemini-3.5-flash-lite`; nếu tài khoản không có model/hạn mức, thay bằng model structured-output khả dụng rồi chạy preflight. Không tự bật thanh toán để giải quyết lỗi quota.
+### Kiểm tra kết nối phân tích CV
 
 ```powershell
 python -m backend.check_services --test-ai
 ```
 
-Lệnh này gọi Gemini thật một lần bằng dữ liệu giả lập. Quota của nhà cung cấp phải kiểm tra trong AI Studio. Ứng dụng mặc định giới hạn 20 lượt/ngày UTC, nghỉ ít nhất 12 giây giữa các tác vụ; retry cũng tính quota. Điều chỉnh cấu hình theo hạn mức thực tế.
+Lệnh gửi một CV giả lập qua model sàng lọc. Tạo JD và phân tích CV dùng chung hạn mức của ứng dụng, mặc định 20 lượt mỗi ngày UTC và cách nhau ít nhất 12 giây.
 
 ## 4. Triển khai Render
 
 1. Đưa repository lên GitHub/GitLab do bạn quản lý; không đẩy `.env`, `.venv`, file DB hoặc CV thật.
 2. Trong Render tạo Blueprint từ repository, dùng `render.yaml`; Docker build frontend và cài backend.
-3. Điền `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NINE_ROUTER_BASE_URL`, `NINE_ROUTER_API_KEY` bằng Environment secrets. Manifest hiện chọn `AI_PROVIDER=nine_router`, model `HR-TECH`; nếu chọn Gemini phải đổi provider và cung cấp biến Gemini tương ứng. Chọn free plan như manifest; không tự nâng gói.
+3. Điền `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` và `GEMINI_API_KEY` trong **Environment**. Khi áp dụng Blueprint mới cho dịch vụ hiện có, nhập `GEMINI_API_KEY` trực tiếp trong Dashboard. Khai báo `sync: false` chỉ nhắc nhập khóa trong lần tạo Blueprint đầu tiên. [Biến bí mật trong Render Blueprint](https://render.com/docs/blueprint-spec#prompting-for-secret-values)
 4. Startup chạy migration rồi Uvicorn một worker. Không dùng `--reload`, không tăng replicas/workers.
 5. Cập nhật Supabase Site URL/redirect allowlist sang URL Render HTTPS.
 6. Chạy preflight bằng cấu hình cùng dự án từ local. Tạo tài khoản ứng viên và nhà tuyển dụng, cập nhật doanh nghiệp, đăng tin và thử hai luồng bằng CV giả lập.
@@ -70,9 +57,9 @@ Chạy lệnh với `DATABASE_URL` cùng project, không phải DB local. Seed k
 
 ## 5. Vận hành và rollback
 
-### Chẩn đoán máy chạy được, máy bị từ chối AI
+### Chẩn đoán lỗi tạo JD
 
-Chạy `python -m backend.check_services --check-ai-access` trên từng máy. Lệnh kiểm tra `/v1/models` bằng khóa trong cấu hình và không gửi CV. Nếu HTTP 401, kiểm tra khóa **của router đúng endpoint đó**, không nhầm với khóa Gemini/OpenAI ở phía upstream; nếu đã sửa `.env`, khởi động lại backend. Nếu xác thực được nhưng alias không được liệt kê, kiểm tra `NINE_ROUTER_MODEL` trong dashboard router. Không dùng việc đổi/bỏ header bảo vệ để bỏ qua xác thực.
+Thông báo *Tính năng tạo JD bằng Gemini chưa được bật* xuất hiện khi backend chưa đọc được `GEMINI_API_KEY` hoặc `GEMINI_JOB_DRAFT_MODEL`. Kiểm tra tên biến trong đúng dịch vụ và xác nhận lần deploy mới đã áp dụng cấu hình. Sau khi vượt qua bước này, Google AI Studio hiển thị quyền truy cập model và hạn mức nếu API Gemini trả lỗi.
 
 ### PDF ảnh và OCR
 

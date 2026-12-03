@@ -17,7 +17,6 @@ def main():
     args = parser.parse_args()
     settings = Settings()
     settings.validate()
-        return
     missing = [name for name, value in {"SUPABASE_URL": settings.supabase_url, "SUPABASE_ANON_KEY": settings.supabase_anon_key, "SUPABASE_SERVICE_ROLE_KEY": settings.supabase_service_role_key}.items() if not value]
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))

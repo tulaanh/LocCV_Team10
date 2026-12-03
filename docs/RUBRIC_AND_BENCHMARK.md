@@ -12,7 +12,7 @@ Khi sửa tin, nút **Gợi ý tiêu chí** trong bộ tiêu chí sàng lọc x�
 
 Backend gửi nội dung cần tạo vector tới Jina AI. Cấu hình `JINA_API_KEY` ở backend, ví dụ trong tệp `.env` của môi trường chạy hoặc phần biến môi trường trên máy chủ. Chỉ mục sử dụng `jina-embeddings-v3` ở chế độ mặc định với 1.024 chiều. Cấu hình này khớp với cách tạo vector trong nguồn 9router.
 
-Bước tạo JD dùng Gemini API và dùng chung hạn mức `AI_MAX_REQUESTS_PER_DAY`. Với môi trường triển khai đủ điều kiện theo [điều khoản Gemini API](https://ai.google.dev/gemini-api/terms), backend dùng `GEMINI_API_KEY` và `GEMINI_JOB_DRAFT_MODEL`, ví dụ `gemini-3.5-flash-lite`. Biến `AI_PROVIDER` dùng để chọn nhà cung cấp cho chức năng phân tích CV.
+Bước tạo JD dùng Gemini API và dùng chung hạn mức `AI_MAX_REQUESTS_PER_DAY`. Với môi trường triển khai đủ điều kiện theo [điều khoản Gemini API](https://ai.google.dev/gemini-api/terms), backend dùng `GEMINI_API_KEY` và `GEMINI_JOB_DRAFT_MODEL`, ví dụ `gemini-3.5-flash-lite`. Biến `GEMINI_MODEL` chọn model Gemini dùng để phân tích CV.
 
 ### Dùng vector đã có từ 9router
 
