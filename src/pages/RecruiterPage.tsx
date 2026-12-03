@@ -680,7 +680,6 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     : "";
   return (
     <div className="workspace-stack">
-      <ErrorNotice message={loadError} />
       <RecruitmentInsights jobId={job.id} version={version} />
       <section className="panel">
         <span className="section-kicker">
@@ -773,6 +772,8 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
           </div>
         </div>
         <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản sàng lọc được dùng lại để tiết kiệm lượt.</p>
+        <ErrorNotice message={loadError} />
+        {!analyses && !loadError && <div className="section-loading analysis-loading" role="status">Đang tải kết quả phân tích…</div>}
         {analyses && (
           <>
             <div className="stats-grid" role="group" aria-label="Lọc theo kết quả sàng lọc">
@@ -956,6 +957,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
         <h2>Hồ sơ nhận được</h2>
         {focusedApplicationId && <a className="text-button" href="#/recruiter">Xem tất cả hồ sơ</a>}
         <p className="muted">Tiến độ sàng lọc do nhà tuyển dụng cập nhật: chờ sàng lọc → đang rà soát → hồ sơ tiềm năng → mời phỏng vấn hoặc chưa phù hợp. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
+        {!applications && !loadError && <div className="section-loading applications-loading" role="status">Đang tải hồ sơ…</div>}
         {applications && (
           <>
             {focusedApplicationId && applications.items.length === 0 && <p>Không tìm thấy hồ sơ.</p>}
@@ -1079,11 +1081,13 @@ function AIServiceStatus() {
     const timer = setInterval(load, 15_000);
     return () => { controller.abort(); clearInterval(timer); };
   }, []);
-  if (error) return <ErrorNotice message={`Không tải được hạn mức AI: ${error}`} />;
-  if (!status) return null;
+  if (!status) return <aside className="service-status" aria-label="Trạng thái phân tích AI" aria-busy={!error}>
+    {error ? <ErrorNotice message={`Không tải được hạn mức AI: ${error}`} /> : <><div><strong>Đang tải trạng thái phân tích AI…</strong><p><span className="loading-bar" aria-hidden="true">{aiService} đối chiếu tiêu chí bắt buộc, ưu tiên và gợi ý câu hỏi phỏng vấn. Xem bằng chứng trước khi chọn ứng viên.</span></p></div><div className="quota" aria-hidden="true"><strong><span className="loading-bar">0/0</span></strong> lượt còn lại<p>Hạn mức chung · đặt lại lúc 00:00 UTC</p></div></>}
+  </aside>;
   return <aside className="service-status" data-paused={!status.enabled || !status.remaining} aria-label="Trạng thái phân tích AI">
     <div><strong>{status.enabled ? (status.remaining ? "Đã bật phân tích AI" : "Đã dùng hết hạn mức AI hôm nay") : "Phân tích AI đang tạm dừng"}</strong>
       <p>{status.enabled ? `${aiService} đối chiếu tiêu chí bắt buộc, ưu tiên và gợi ý câu hỏi phỏng vấn. Xem bằng chứng trước khi chọn ứng viên.` : "Hồ sơ vẫn được lưu để xem xét thủ công. Cần cấu hình dịch vụ và bật worker để xử lý AI."}</p>
+      {error && <ErrorNotice message={`Không tải được hạn mức AI: ${error}`} />}
     </div>
     <div className="quota"><strong>{status.remaining}/{status.limit}</strong> lượt còn lại<p>Hạn mức chung · đặt lại lúc 00:00 UTC</p></div>
   </aside>;

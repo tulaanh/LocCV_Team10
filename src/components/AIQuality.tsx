@@ -41,8 +41,19 @@ export function RecruitmentInsights({ jobId, version }: { jobId: string; version
       clearInterval(timer);
     };
   }, [jobId, version]);
-  if (error) return <ErrorNotice message={error} />;
-  if (!data) return null;
+  if (!data) return (
+    <section className="recruitment-overview" aria-label="Tổng quan vị trí tuyển dụng" aria-busy={!error}>
+      <div className="overview-header"><div><span className="section-kicker">TỔNG QUAN VỊ TRÍ</span><h2>Hành trình của từng hồ sơ</h2></div><span className="live-label">Dữ liệu từ hệ thống</span></div>
+      {error ? <div className="overview-error"><ErrorNotice message={error} /></div> : <>
+        <span className="sr-only" role="status">Đang tải tổng quan vị trí…</span>
+        <div className="overview-numbers" aria-hidden="true">
+          {[["Hồ sơ tiếp nhận", "0 hồ sơ chỉ xem thủ công"], ["Đã sàng lọc AI", "0 đề xuất phỏng vấn"], ["HR đã đối chiếu", "0 phản hồi không đồng ý"], ["Tỷ lệ đồng thuận AI–HR", "Cần phản hồi đồng ý/không đồng ý"]].map(([label, detail]) => <div key={label}><span>{label}</span><strong><span className="loading-bar loading-bar-number">0</span></strong><small><span className="loading-bar">{detail}</span></small></div>)}
+        </div>
+        <div className="pipeline" aria-hidden="true">{Object.values(statuses).map(label => <div key={label}><span>{label}</span><strong><span className="loading-bar">0</span></strong><progress max={1} value={0} /></div>)}</div>
+        <p className="insight-footnote">Phản hồi vận hành giúp phát hiện sai lệch; chưa thay thế đánh giá độc lập trên tập CV được gán nhãn.</p>
+      </>}
+    </section>
+  );
   const decided = data.agreed + data.disagreements;
   return (
     <section className="recruitment-overview" aria-label="Tổng quan vị trí tuyển dụng">
@@ -53,6 +64,7 @@ export function RecruitmentInsights({ jobId, version }: { jobId: string; version
         </div>
         <span className="live-label">Dữ liệu từ hệ thống</span>
       </div>
+      {error && <div className="overview-error"><ErrorNotice message={error} /></div>}
       <div className="overview-numbers">
         <div>
           <span>Hồ sơ tiếp nhận</span>

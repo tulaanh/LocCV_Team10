@@ -99,6 +99,46 @@ async function login(page: Page, role: 'candidate' | 'recruiter') {
   await expect(page.getByRole('button', {name: 'Đăng xuất'})).toBeVisible();
 }
 
+for (const viewport of [{width: 1440, height: 1000}, {width: 390, height: 844}]) {
+  test(`recruiter loading reserves space at ${viewport.width}px`, async ({page}) => {
+    await page.setViewportSize(viewport);
+    await login(page, 'recruiter');
+    let releaseStatus!: () => void;
+    let releaseInsights!: () => void;
+    const statusGate = new Promise<void>(resolve => { releaseStatus = resolve; });
+    const insightsGate = new Promise<void>(resolve => { releaseInsights = resolve; });
+    await page.route('**/api/me/ai-status', async route => { await statusGate; await route.continue(); });
+    await page.route('**/api/jobs/*/insights', async route => { await insightsGate; await route.continue(); });
+    await page.goto('/#/recruiter');
+    const form = page.locator('.file-picker').filter({has: page.getByLabel('Nhập CV từ máy tính')});
+    await expect(form).toBeVisible();
+    const layout = page.locator('.recruiter-layout');
+    const initialLayout = await layout.boundingBox();
+    releaseStatus();
+    await expect(page.getByLabel('Trạng thái phân tích AI')).not.toHaveAttribute('aria-busy', 'true');
+    const loadedLayout = await layout.boundingBox();
+    expect(Math.abs(loadedLayout!.y - initialLayout!.y)).toBeLessThanOrEqual(4);
+    const initialForm = await form.boundingBox();
+    await expect(page.getByLabel('Tổng quan vị trí tuyển dụng')).toHaveAttribute('aria-busy', 'true');
+    releaseInsights();
+    await expect(page.getByLabel('Tổng quan vị trí tuyển dụng')).not.toHaveAttribute('aria-busy', 'true');
+    const loadedForm = await form.boundingBox();
+    expect(Math.abs(loadedForm!.y - initialForm!.y)).toBeLessThanOrEqual(6);
+  });
+}
+
+test('recruiter loading errors remain visible without hiding the CV form', async ({page}) => {
+  await login(page, 'recruiter');
+  await page.route('**/api/me/ai-status', route => route.fulfill({status: 500, json: {detail: 'Lỗi hạn mức thử nghiệm'}}));
+  await page.route('**/api/jobs/*/insights', route => route.fulfill({status: 500, json: {detail: 'Lỗi tổng quan thử nghiệm'}}));
+  await page.route('**/api/jobs/*/analyses?**', route => route.fulfill({status: 500, json: {detail: 'Lỗi phân tích thử nghiệm'}}));
+  await page.goto('/#/recruiter');
+  await expect(page.getByLabel('Trạng thái phân tích AI').getByRole('alert')).toContainText('Lỗi hạn mức thử nghiệm');
+  await expect(page.getByLabel('Tổng quan vị trí tuyển dụng').getByRole('alert')).toContainText('Lỗi tổng quan thử nghiệm');
+  await expect(page.getByRole('alert').filter({hasText: 'Lỗi phân tích thử nghiệm'})).toBeVisible();
+  await expect(page.locator('.file-picker').filter({has: page.getByLabel('Nhập CV từ máy tính')})).toBeVisible();
+});
+
 test('an expired recruiter session is cleared and the same account can sign in again', async ({page}) => {
   await login(page, 'recruiter');
   await page.goto('/#/recruiter');

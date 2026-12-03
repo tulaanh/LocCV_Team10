@@ -26,6 +26,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     [data, setData] = useState<Page<Job> | null>(null);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const [resultQuery, setResultQuery] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -38,7 +39,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     api<Page<Job>>(`${saved ? "/me/saved-jobs" : "/jobs"}?${params}`, {
       signal: controller.signal,
     })
-      .then(setData)
+      .then(value => { setData(value); setResultQuery(filters.q); })
       .catch((reason) => {
         if (reason.name !== "AbortError") setError(reason.message);
       })
@@ -158,12 +159,13 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
           )}
           <ErrorNotice message={error} />
           {error && !loading && <button className="secondary" onClick={() => setFilters(previous => ({ ...previous }))}>Thử tải lại việc làm</button>}
-          {loading ? (
+          {loading && !data ? (
             <Loading />
-          ) : !error && (
+          ) : data && (
             data && (
-              <>
-                <div className="results-line" role="status"><span><strong>{data.total}</strong> việc làm{filters.q && ` cho “${filters.q}”`}</span><span>Khám phá · So sánh · Ứng tuyển</span></div>
+              <div aria-busy={loading}>
+                {(loading || error) && <p className="muted" role="status">{loading ? "Đang tải kết quả mới; hiển thị kết quả trước đó." : "Đang hiển thị kết quả trước đó."}</p>}
+                <div className="results-line" role="status"><span><strong>{data.total}</strong> việc làm{resultQuery && ` cho “${resultQuery}”`}</span><span>Khám phá · So sánh · Ứng tuyển</span></div>
                 {data.items.length ? (
                   <div className="job-grid">
                     {data.items.map((job) => (
@@ -186,7 +188,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                   <div className="empty"><h3>{saved ? "Danh sách của bạn đang trống" : "Chưa có việc làm phù hợp"}</h3><p>{saved ? "Lưu những vị trí bạn quan tâm để xem lại ở đây." : "Thử từ khóa ngắn hơn hoặc chọn ngành nghề, địa điểm khác."}</p>{saved && <a className="secondary" href="#/">Khám phá việc làm ↗</a>}</div>
                 )}
                 <Pager data={data} onPage={setPage} />
-              </>
+              </div>
             )
           )}
         </div>

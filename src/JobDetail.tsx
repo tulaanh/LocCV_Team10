@@ -10,21 +10,24 @@ import type { Application, CV, Job, Page } from "./types";
 export function JobDetail({ id }: { id: string }) {
   const { user } = useAuth();
   const [job, setJob] = useState<Job | null>(null),
-    [related, setRelated] = useState<Job[]>([]);
+    [related, setRelated] = useState<Job[] | null>(null);
   const [error, setError] = useState(""),
     [saved, setSaved] = useState(false),
     [saving, setSaving] = useState(false);
+  const [relatedError, setRelatedError] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setJob(null);
+    setRelated(null);
+    setRelatedError(false);
     setError("");
     api<Job>(`/jobs/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(async (data) => {
         setJob(data);
         void api<Page<Job>>(`/jobs?category=${encodeURIComponent(data.category)}&pageSize=4`, { signal: controller.signal })
           .then(result => { if (!controller.signal.aborted) setRelated(result.items.filter(item => item.id !== id).slice(0, 3)); })
-          .catch(() => { if (!controller.signal.aborted) setRelated([]); });
+          .catch(() => { if (!controller.signal.aborted) { setRelated([]); setRelatedError(true); } });
       })
       .catch((reason) => {
         if (reason.name !== "AbortError") setError(reason.message);
@@ -165,9 +168,11 @@ export function JobDetail({ id }: { id: string }) {
               <section className="detail-card">
                 <h2>Việc làm liên quan</h2>
                 <div className="related-list">
-                  {related.map((item) => (
+                  {!related && <div className="section-loading" role="status">Đang tải việc làm liên quan…</div>}
+                  {related?.map((item) => (
                     <JobCard key={item.id} job={item} />
                   ))}
+                  {related && !related.length && <p>{relatedError ? "Không tải được việc làm liên quan." : "Chưa có việc làm liên quan."}</p>}
                 </div>
               </section>
             </aside>
