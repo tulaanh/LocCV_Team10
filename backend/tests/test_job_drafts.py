@@ -64,9 +64,6 @@ def topcv_index(app, tmp_path):
 def draft_app(app):
     settings = replace(
         app.state.settings,
-        ai_provider="nine_router",
-        nine_router_base_url="https://router.example.invalid/v1",
-        nine_router_api_key="test-router-key",
         gemini_api_key="test-gemini-key",
         gemini_job_draft_model="gemini-3.5-flash-lite",
         ai_timeout=5,

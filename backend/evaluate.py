@@ -83,7 +83,7 @@ async def evaluate():
                             if error_code(error) in (401, 403, 429) or isinstance(error, AnalysisFailure):
                                 blocked = safe_error(error)
                 records.append(row)
-                report = {"mode": f"live-{settings.ai_provider}", "synthetic": True, "model": settings.ai_model, "providerIdentity": settings.analysis_model, "promptVersion": PROMPT_VERSION,
+                report = {"mode": "live-gemini", "synthetic": True, "model": settings.ai_model, "providerIdentity": settings.analysis_model, "promptVersion": PROMPT_VERSION,
                           "updatedAt": datetime.now(timezone.utc).isoformat(), "records": records, "metrics": metrics(records)}
                 output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(metrics(records), indent=2))

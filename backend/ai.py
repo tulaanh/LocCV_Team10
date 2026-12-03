@@ -1,4 +1,4 @@
-"""Gemini/NineRouter adapters and a durable single-process analysis queue."""
+"""Gemini adapter and a durable single-process analysis queue."""
 import asyncio
 import hashlib
 import json
@@ -134,8 +134,7 @@ def redact_contacts(text):
 
 
 def sanitize_debug(output, settings):
-    for secret in (settings.gemini_api_key, settings.nine_router_api_key,
-                   settings.supabase_service_role_key, settings.database_url):
+    for secret in (settings.gemini_api_key, settings.supabase_service_role_key, settings.database_url):
         if secret:
             output = output.replace(secret, "[secret]")
     return redact_contacts(output)[:MAX_DEBUG_OUTPUT]
@@ -327,92 +326,8 @@ def strict_result_schema():
     return schema
 
 
-class NineRouterAnalyzer:
-    def __init__(self, settings, reserve=None):
-        self.settings = settings
-        self.reserve = reserve
-
-    async def analyze(self, text, snapshot, model):
-        if not self.settings.nine_router_api_key:
-            raise AnalysisFailure("Chưa cấu hình NINE_ROUTER_API_KEY.")
-        if model.startswith("nine_router:"):
-            if model != self.settings.analysis_model:
-                raise AnalysisFailure("Cấu hình AI đã thay đổi; cần tạo yêu cầu phân tích mới.")
-            model = self.settings.ai_model
-        schema = strict_result_schema()
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT + "\nChỉ trả về một JSON object đúng JSON Schema sau, không thêm Markdown:\n" + json.dumps(schema, ensure_ascii=False)},
-                {"role": "user", "content": json.dumps({"job": snapshot, "cv": text}, ensure_ascii=False)},
-            ],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "cv_match", "strict": True, "schema": schema}},
-            "temperature": self.settings.ai_temperature,
-            "seed": 0,
-            "stream": False,
-            "max_tokens": 8192,
-        }
-        # No redirects: the configured credential must not travel to another origin.
-        async with httpx.AsyncClient(timeout=self.settings.ai_timeout, follow_redirects=False) as client:
-            response = await client.post(
-                self.settings.nine_router_base_url + "/chat/completions",
-                headers={"Authorization": f"Bearer {self.settings.nine_router_api_key}"},
-                json=payload,
-            )
-            # Some upstreams behind a combo support JSON objects or omit seed/temperature.
-            # Only retry explicit unsupported-parameter 400/422 responses, never auth/quota errors.
-            for _ in range(2):
-                if response.status_code not in (400, 422):
-                    break
-                try:
-                    error = response.json().get("error", {})
-                    message = str(error.get("message", "")).lower() if isinstance(error, dict) else ""
-                except (ValueError, AttributeError):
-                    break
-                unsupported = any(word in message for word in ("unsupported", "not supported", "not support", "unknown", "unrecognized", "unexpected"))
-                if not unsupported:
-                    break
-                changed = False
-                if any(word in message for word in ("response_format", "json_schema")) and payload.get("response_format", {}).get("type") == "json_schema":
-                    payload["response_format"] = {"type": "json_object"}
-                    changed = True
-                if "seed" in message and "seed" in payload:
-                    payload.pop("seed")
-                    changed = True
-                if "temperature" in message and "temperature" in payload:
-                    payload.pop("temperature")
-                    changed = True
-                if not changed:
-                    break
-                if self.reserve:
-                    self.reserve()
-                await asyncio.sleep(self.settings.ai_interval)
-                response = await client.post(
-                    self.settings.nine_router_base_url + "/chat/completions",
-                    headers={"Authorization": f"Bearer {self.settings.nine_router_api_key}"},
-                    json=payload,
-                )
-            response.raise_for_status()
-            try:
-                choice = response.json()["choices"][0]
-                if choice.get("finish_reason") in ("length", "content_filter"):
-                    raise InvalidAIOutput("Incomplete AI response", response.text)
-                content = choice["message"]["content"]
-                if not isinstance(content, str) or not content.strip():
-                    raise InvalidAIOutput("Missing AI content", response.text)
-                content = content.strip()
-                if content.startswith("```") and content.endswith("```"):
-                    content = content.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-                try:
-                    return AIResult.model_validate_json(content)
-                except (ValidationError, ValueError) as error:
-                    raise InvalidAIOutput(error, content) from error
-            except (KeyError, IndexError, TypeError) as error:
-                raise InvalidAIOutput(error, response.text) from error
-
-
 def make_analyzer(settings, reserve=None):
-    return NineRouterAnalyzer(settings, reserve) if settings.ai_provider == "nine_router" else GeminiAnalyzer(settings)
+    return GeminiAnalyzer(settings)
 
 
 class AnalysisFailure(Exception):

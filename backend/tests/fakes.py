@@ -62,3 +62,29 @@ def scanned_pdf_bytes():
     pdf.save()
     image.close()
     return output.getvalue()
+
+
+def result_data():
+    from backend.schemas import AIResult, InterviewQuestion, RequirementMatch
+    return AIResult(
+        extractedSkills=[],
+        requirementMatches=[
+            RequirementMatch(
+                requirementId="REQ-1",
+                evidence=[],
+                missing=["Chưa đủ thông tin"],
+                explanation="Cần xác minh.",
+                status="not_evidenced",
+            )
+        ],
+        strengths=[],
+        concerns=["Chưa đủ thông tin"],
+        interviewQuestions=[
+            InterviewQuestion(
+                requirementId="REQ-1",
+                question="Bạn có thể chia sẻ thêm kinh nghiệm liên quan?",
+                purpose="Xác minh tiêu chí còn thiếu.",
+            )
+        ],
+        summary="Dữ liệu giả lập.",
+    )

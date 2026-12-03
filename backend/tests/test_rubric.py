@@ -10,7 +10,7 @@ from backend.benchmark import agreement, fingerprint, prepare, read_labels, read
 from backend.rubric import SCREENING_VERSION, derive_criteria, evaluate_screening
 from backend.schemas import AIResult, InterviewQuestion, JobInput, RequirementMatch
 from .conftest import headers
-from .test_nine_router import result_data
+from .fakes import result_data
 from .test_workflows import apply, process
 
 

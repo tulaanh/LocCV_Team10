@@ -73,7 +73,7 @@ def create_app(settings=None):
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
                 "configured": bool(settings.supabase_url and settings.supabase_anon_key),
                 "aiEnabled": settings.ai_configured and settings.worker_enabled,
-                "aiService": "NineRouter" if settings.ai_provider == "nine_router" else "Gemini"}
+                "aiService": "Gemini"}
 
     @app.get("/api/health")
     def health(request: Request):
@@ -84,7 +84,7 @@ def create_app(settings=None):
         except Exception:
             return JSONResponse({"status": "unavailable", "database": False}, status_code=503)
         return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key),
-                "aiConfigured": settings.ai_configured, "aiProvider": settings.ai_provider, "aiModel": settings.ai_model}
+                "aiConfigured": settings.ai_configured, "aiProvider": "gemini", "aiModel": settings.ai_model}
 
     for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router]:
         app.include_router(router)

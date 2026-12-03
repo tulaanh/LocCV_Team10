@@ -1,10 +1,8 @@
 """Runtime configuration. Secrets never leave the backend."""
-import hashlib
 import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -23,10 +21,6 @@ class Settings:
     gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     gemini_job_draft_model: str = os.getenv("GEMINI_JOB_DRAFT_MODEL", "").strip()
-    ai_provider: str = os.getenv("AI_PROVIDER", "gemini").strip().lower()
-    nine_router_base_url: str = os.getenv("NINE_ROUTER_BASE_URL", "").strip().rstrip("/")
-    nine_router_api_key: str = field(default=os.getenv("NINE_ROUTER_API_KEY", ""), repr=False)
-    nine_router_model: str = os.getenv("NINE_ROUTER_MODEL", "HR-TECH").strip()
     ai_timeout: float = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
     ai_interval: float = float(os.getenv("AI_REQUEST_INTERVAL_SECONDS", "12"))
     ai_daily_limit: int = int(os.getenv("AI_MAX_REQUESTS_PER_DAY", "20"))
@@ -39,20 +33,14 @@ class Settings:
 
     @property
     def ai_model(self):
-        return self.nine_router_model if self.ai_provider == "nine_router" else self.gemini_model
+        return self.gemini_model
 
     @property
     def ai_configured(self):
-        if self.ai_provider == "nine_router":
-            return bool(self.nine_router_base_url and self.nine_router_api_key and self.nine_router_model)
         return bool(self.gemini_api_key and self.gemini_model)
 
     @property
     def analysis_model(self):
-        # Keep provider/endpoint provenance in the existing task identity. Never include keys.
-        if self.ai_provider == "nine_router":
-            endpoint = hashlib.sha256(self.nine_router_base_url.encode()).hexdigest()[:8]
-            return f"nine_router:{endpoint}:{self.nine_router_model}"
         return self.gemini_model
 
     def validate(self):
@@ -60,16 +48,6 @@ class Settings:
             raise RuntimeError("CRITERIA_MIN_SIMILARITY must be between 0 (inclusive) and 1 (exclusive).")
         if not 0 <= self.criteria_topic_min_similarity <= 1:
             raise RuntimeError("CRITERIA_TOPIC_MIN_SIMILARITY must be between 0 and 1.")
-        if self.ai_provider not in ("gemini", "nine_router"):
-            raise RuntimeError("AI_PROVIDER must be gemini or nine_router.")
-        if self.ai_provider == "nine_router":
-            try:
-                parsed = urlsplit(self.nine_router_base_url)
-                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-                        or parsed.query or parsed.fragment or not parsed.path.endswith("/v1")):
-                    raise ValueError()
-            except ValueError:
-                raise RuntimeError("NINE_ROUTER_BASE_URL must be an HTTPS /v1 URL without credentials or query parameters.") from None
         if not self.ai_model or len(self.analysis_model) > 120:
             raise RuntimeError("AI model ID is empty or too long.")
         if self.app_env == "production":

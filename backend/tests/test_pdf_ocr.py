@@ -1,15 +1,12 @@
 import io
 import subprocess
 
-import httpx
 import pytest
 from fastapi import HTTPException
 from reportlab.pdfgen import canvas
 
-from backend.check_services import check_ai_access
 from backend.files import extract_text
 from .conftest import headers
-from .test_nine_router import router_settings
 from .fakes import scanned_pdf_bytes as scanned_cv
 
 
@@ -61,22 +58,3 @@ def test_ocr_page_budget_is_enforced(monkeypatch):
     writer.write(output)
     with pytest.raises(PDFTextError, match="5 trang"):
         read_pdf(output.getvalue())
-
-
-def test_ai_access_diagnostic_sends_header_and_does_not_generate(monkeypatch):
-    def request(url, headers, timeout, follow_redirects):
-        assert url.endswith("/v1/models")
-        assert headers["Authorization"] == "Bearer test-server-secret"
-        assert follow_redirects is False
-        return httpx.Response(200, json={"data": [{"id": "HR-TECH"}]}, request=httpx.Request("GET", url))
-    monkeypatch.setattr("backend.check_services.httpx.get", request)
-    assert check_ai_access(router_settings())["modelListed"] is True
-
-
-def test_ai_access_diagnostic_reports_401_without_leaking_key(monkeypatch):
-    def request(url, **kwargs):
-        return httpx.Response(401, json={"error": "private service details"}, request=httpx.Request("GET", url))
-    monkeypatch.setattr("backend.check_services.httpx.get", request)
-    with pytest.raises(SystemExit) as error:
-        check_ai_access(router_settings())
-    assert "401" in str(error.value) and "test-server-secret" not in str(error.value)

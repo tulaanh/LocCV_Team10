@@ -13,7 +13,7 @@ from backend.ai import (AnalysisFailure, AnalysisWorker, PROMPT_VERSION, Invalid
 from backend.models import AIUsage, Analysis
 from backend.schemas import AIResult
 from .conftest import headers
-from .test_nine_router import mock_transport, result_data, router_settings
+from .fakes import result_data
 from .test_workflows import apply, process
 
 
@@ -60,19 +60,6 @@ def test_daily_budget_is_shared_with_operational_tools(client, app):
     status = client.get("/api/me/ai-status", headers=headers("recruiter")).json()
     assert status["used"] == 1 and status["timezone"] == "UTC"
     assert status["enabled"] is False
-
-
-def test_router_fallback_reserves_another_request(monkeypatch):
-    requests, reserved = [], []
-    def handler(request):
-        requests.append(request)
-        if len(requests) == 1:
-            return httpx.Response(400, json={"error": {"message": "json_schema response_format not supported"}})
-        return httpx.Response(200, json={"choices": [{"message": {"content": result_data().model_dump_json()}}]})
-    mock_transport(monkeypatch, handler)
-    analyzer = make_analyzer(router_settings(), lambda: reserved.append(True))
-    asyncio.run(analyzer.analyze("Fictional CV", {}, "HR-TECH"))
-    assert len(requests) == 2 and len(reserved) == 1
 
 
 def test_prompt_change_does_not_execute_old_task_under_new_prompt(client, app, job, cv):

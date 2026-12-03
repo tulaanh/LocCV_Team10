@@ -22,7 +22,7 @@ from backend.config import Settings
 from backend.models import Analysis, CV, Job
 from backend.rubric import evaluate_screening
 from backend.schemas import AIResult, RequirementMatch
-from .test_nine_router import mock_transport, result_data, router_settings
+from .fakes import result_data
 from .test_rubric import matched, rubric
 from .test_workflows import apply
 
@@ -52,42 +52,6 @@ def test_settings_validate_temperature_and_consensus_runs():
     ):
         with pytest.raises(RuntimeError, match="Invalid AI limits"):
             Settings(**bad).validate()
-
-
-def test_router_strips_unsupported_seed_and_temperature_preserving_schema(monkeypatch):
-    payloads, reserved = [], []
-
-    def handler(request):
-        body = json.loads(request.content)
-        payloads.append(body)
-        if len(payloads) == 1:
-            return httpx.Response(400, json={"error": {"message": "Unknown parameter: 'seed'"}})
-        if len(payloads) == 2:
-            return httpx.Response(422, json={"error": {"message": "temperature is not supported for this model"}})
-        return httpx.Response(200, json={"choices": [{"message": {"content": result_data().model_dump_json()}}]})
-
-    mock_transport(monkeypatch, handler)
-    analyzer = make_analyzer(router_settings(), lambda: reserved.append(True))
-    result = asyncio.run(analyzer.analyze("Synthetic CV", {}, "HR-TECH"))
-    assert result == result_data()
-    assert len(payloads) == 3 and len(reserved) == 2
-    assert "seed" in payloads[0] and "temperature" in payloads[0]
-    assert "seed" not in payloads[1] and "temperature" in payloads[1]
-    assert "seed" not in payloads[2] and "temperature" not in payloads[2]
-    assert payloads[2]["response_format"]["type"] == "json_schema"
-
-
-def test_router_does_not_retry_unrelated_400(monkeypatch):
-    calls = []
-
-    def handler(request):
-        calls.append(request)
-        return httpx.Response(400, json={"error": {"message": "bad request syntax"}})
-
-    mock_transport(monkeypatch, handler)
-    with pytest.raises(httpx.HTTPStatusError):
-        asyncio.run(make_analyzer(router_settings()).analyze("Synthetic CV", {}, "HR-TECH"))
-    assert len(calls) == 1
 
 
 def test_unicode_nfd_nfc_normalization_in_redaction_and_evidence():
