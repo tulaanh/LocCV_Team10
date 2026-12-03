@@ -297,7 +297,7 @@ function ApplyForm({ job }: { job: Job }) {
       ]} />
       {cvMethod === "file" ? (
         <>
-          <p className="muted">PDF hoặc DOCX · tối đa 5 MB, 50 trang PDF và 30.000 ký tự. PDF ảnh/scan tự thử OCR tối đa 5 trang; nhận dạng có thể sai chữ hoặc dấu tiếng Việt. Có thể chọn Nhập nội dung CV để dùng văn bản chính xác.</p>
+          <p className="muted">Ưu tiên file có chữ rõ nét; với PDF scan, bạn nên chọn Nhập nội dung CV.</p>
           <FilePicker label="Chọn CV" required disabled={busy || !!cv} onFiles={files => { setFile(files[0] || null); setError(""); }} />
         </>
       ) : cvMethod === "saved" ? (

@@ -2,7 +2,7 @@
 
 React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc NineRouter với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
 
-Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). 117 ca backend, 14 ca frontend và 22 luồng trình duyệt đạt; chưa có đánh giá độ chính xác AI thật cho rubric v3. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend; “Danh sách ngắn” chỉ là chọn để xem xét tiếp. AI không tự quyết định trạng thái.
+Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). Bộ kiểm thử hiện tại đạt 156 ca backend (`pytest`) và 14 ca frontend (`vitest`); chưa có đánh giá độ chính xác AI thật cho prompt `hr-screening-v1`. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend (`Chờ sàng lọc`, `Đang rà soát`, `Hồ sơ tiềm năng`, `Mời phỏng vấn`, `Chưa phù hợp`); AI không tự quyết định trạng thái.
 
 ## Chạy trên Windows
 
@@ -39,18 +39,18 @@ Trên macOS/Linux, dùng `source .venv/bin/activate` thay cho Activate.ps1. Các
 
 ## Chức năng
 
-### Rubric theo từng yêu cầu JD và bộ nhãn độc lập
+### Sàng lọc HR theo tiêu chí Bắt buộc / Ưu tiên và bộ nhãn độc lập
 
-Bản cập nhật 12/11/2026 dùng prompt `cv-match-v3`. Trong form Đăng/Sửa tin, thêm yêu cầu rubric, quy tắc đầy đủ/một phần, mức bắt buộc/ưu tiên và trọng số tổng 100%, rồi xác nhận. Kết quả AI đối chiếu từng yêu cầu kèm bằng chứng; backend tính điểm theo trạng thái, cảnh báo yêu cầu bắt buộc cần xác minh và không tự loại ứng viên. Tin chưa có rubric tiếp tục dùng ba nhóm cũ. Chạy `python -m alembic upgrade head` để thêm hai cột rubric; kết quả prompt trước đó cần phân tích lại.
+Phiên bản hiện hành dùng prompt `hr-screening-v1`. Trong form Đăng/Sửa tin, nhà tuyển dụng có thể chọn **Đăng tin truyền thống** hoặc **Đăng tin có AI** (gợi ý kỹ năng từ kho JD qua Jina v3, xem mẫu yêu cầu TopCV và tạo JD nháp bằng Gemini khi cấu hình `GEMINI_JOB_DRAFT_MODEL`), cấu hình tiêu chí **Bắt buộc (Must-have)** / **Ưu tiên (Nice-to-have)** cùng quy tắc đáp ứng đầy đủ/một phần (không cần chia trọng số `%`), rồi xác nhận. Kết quả AI đối chiếu từng tiêu chí kèm trích dẫn nguyên văn, điểm mạnh/rủi ro và câu hỏi phỏng vấn; backend phân loại tất định thành **Đề xuất phỏng vấn**, **Cân nhắc · Cần làm rõ** hoặc **Chưa phù hợp hiện tại** và không tự loại ứng viên. Tin chưa có rubric riêng tiếp tục được tách tiêu chí tất định từ JD. Chạy `python -m alembic upgrade head` để cập nhật schema mới nhất (`20261130_skill_suggestions`); kết quả prompt trước đó cần phân tích lại.
 
-Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người trong `artifacts/benchmark-v1`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, MAE cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo AI thật cho v3; điểm trong báo cáo 11/11 thuộc bản cũ.
+Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người trong `artifacts/benchmark-v1`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, MAE cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo AI thật cho `hr-screening-v1`; điểm trong báo cáo 11/11 thuộc bản cũ.
 
-- Ứng viên: đăng ký/đăng nhập, hồ sơ, CV, tìm/lưu việc, ứng tuyển, theo dõi trạng thái.
+- Ứng viên: đăng ký/đăng nhập, hồ sơ, thư viện CV, tìm/lưu việc, ứng tuyển (cho phép nộp lại nhiều lần/nhiều CV cho cùng một tin), rút hồ sơ đã nộp (`DELETE /api/applications/{id}`), theo dõi trạng thái và nhận thông báo.
 - Career Lab: nhập kỹ năng để xem tỷ lệ khớp và kỹ năng còn thiếu ở từng tin, hỗ trợ tên tương đương như JS/JavaScript, TS/TypeScript, ReactJS/React. Đây là đối chiếu từ khóa, không phải điểm AI; không lưu kỹ năng nhập vào tài khoản.
 - Chọn tối đa 3 việc làm để so sánh lương, địa điểm, kinh nghiệm, thời gian làm việc và kỹ năng; giữ lựa chọn khi tìm kiếm/chuyển trang trong danh sách hiện tại.
-- Nhà tuyển dụng: doanh nghiệp, tạo/sửa/đóng tin, nhận hồ sơ, nhập tối đa 10 CV mỗi đợt, chấm điểm, giải thích, trạng thái và CSV.
+- Nhà tuyển dụng: doanh nghiệp, tạo/sửa/đóng tin, gợi ý kỹ năng/tiêu chí và tạo JD nháp, nhận hồ sơ, nhập tối đa 10 CV mỗi đợt hoặc nhập CV văn bản, lọc/tìm kiếm bảng kết quả AI (`Đề xuất phỏng vấn` / `Cân nhắc · Cần làm rõ` / `Chưa phù hợp hiện tại` / `Chờ xử lý / Lỗi` và theo từ khóa), xem giải thích kèm bằng chứng, cập nhật trạng thái và xuất CSV.
 - File PDF/DOCX tối đa 5 MB, PDF tối đa 50 trang và tối đa 30.000 ký tự; không hỗ trợ DOC hoặc PDF mã hóa. PDF thiếu lớp chữ được thử bộ đọc thứ hai và OCR local tối đa 5 trang, giới hạn 45 giây/file. OCR có thể sai ký tự/dấu tiếng Việt; có thể dùng Nhập nội dung CV khi cần văn bản chính xác.
-- AI theo đồng ý của người dùng; tiêu chí kỹ năng/kinh nghiệm/dự án với trọng số mặc định 50/30/20. Yêu cầu mới tách kết quả mới, lỗi AI không thành điểm 0.
+- AI theo đồng ý của người dùng; đối chiếu theo tiêu chí Bắt buộc / Ưu tiên (không chấm điểm `/100`). Yêu cầu mới tách kết quả mới, lỗi AI không thành điểm 0.
 - Dữ liệu và hàng đợi lưu DB, CV private, URL tải 60 giây. Một process/worker; chưa hỗ trợ scale nhiều replica.
 
 ## Kiểm thử
@@ -101,15 +101,15 @@ Tài liệu: [kế hoạch](PLAN.md), [kiến trúc và sơ đồ dữ liệu](d
 - [Quy trình xác thực chất lượng AI](docs/AI_VALIDATION.md).
 - [Hướng dẫn sử dụng và bàn giao](docs/HANDOVER.md).
 
-Nhà tuyển dụng mở **Xem giải thích → Đối chiếu trước khi quyết định** để xem văn bản CV, yêu cầu đã chụp tại thời điểm chấm và lưu điểm/nhận xét của người kiểm tra. Dashboard thống kê toàn bộ hồ sơ của vị trí, trạng thái xử lý và độ lệch điểm trên các phản hồi đã lưu. Trang **Về AI** giải thích cách tính điểm và giới hạn cho người dùng.
+Nhà tuyển dụng mở **Xem phiếu sàng lọc → Đối chiếu trước khi quyết định** để xem văn bản CV, yêu cầu đã chụp tại thời điểm sàng lọc và lưu nhận định (đồng ý/không đồng ý/cần xác minh), kết luận sàng lọc độc lập cùng cơ sở đối chiếu của người kiểm tra. Dashboard thống kê toàn bộ hồ sơ của vị trí, trạng thái xử lý và **tỷ lệ đồng thuận AI–HR** (`agreementRate`) trên các phản hồi đã kết luận. Trang **Về AI** giải thích quy trình sàng lọc HR và giới hạn cho người dùng.
 
 ## Giao diện lựa chọn và đối chiếu AI
 
-Phần đối chiếu gồm ba bước: đọc nguồn/bằng chứng, chọn nhận định bằng thẻ có mô tả, ghi điểm và cơ sở. Đồng ý/không đồng ý là nhận định về kết quả AI, khác với mức đáp ứng từng yêu cầu và trạng thái tuyển dụng. Cần xác minh thêm cho phép lưu mà chưa có điểm; chỉ các phản hồi có điểm mới tham gia tính MAE trên dashboard. Menu địa điểm, ngành nghề, nhóm yêu cầu, mức quan trọng và trạng thái hồ sơ dùng chung giao diện có mô tả phù hợp, hỗ trợ bàn phím. Migration hiện hành: `20261112_optional_review_score`. Sau cập nhật chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart`.
+Phần đối chiếu gồm ba bước: đọc nguồn/bằng chứng, chọn nhận định bằng thẻ có mô tả, chọn kết luận sàng lọc của HR và ghi cơ sở. Đồng ý/không đồng ý là nhận định về kết quả AI, khác với mức đáp ứng từng tiêu chí và trạng thái tuyển dụng. Cần xác minh thêm cho phép lưu mà chưa chốt kết luận sàng lọc; chỉ các phản hồi đồng ý/không đồng ý mới tham gia tính `agreementRate` trên dashboard. Menu địa điểm, ngành nghề, nhóm tiêu chí, mức độ và tiến độ xử lý hồ sơ dùng chung giao diện có mô tả phù hợp, hỗ trợ bàn phím.
 
 ## Hồ sơ và trải nghiệm sử dụng
 
-Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, thư viện CV và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực, giới thiệu và CV; hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp, không hiển thị thư viện CV ứng viên. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích rubric và ví dụ theo trọng số từng yêu cầu. Migration hiện hành: `20261112_profile_details`; chạy Alembic, build frontend và restart backend sau cập nhật.
+Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, thư viện CV và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực, giới thiệu và CV; hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp, không hiển thị thư viện CV ứng viên. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích phân loại tất định Bắt buộc / Ưu tiên kèm ví dụ minh họa. Migration hiện hành: `20261130_skill_suggestions`; chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart` sau cập nhật.
 
 ## Tối ưu tải dữ liệu và nộp CV
 

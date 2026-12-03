@@ -45,7 +45,8 @@ def cv_data(cv):
     return {"id": cv.id, "filename": cv.filename, "createdAt": timestamp(cv.created_at)}
 
 
-def analysis_data(analysis, revision, candidate_name=None, include_debug=False, current_model=None):
+def analysis_data(analysis, revision, candidate_name=None, include_debug=False, current_model=None,
+                  application_status=None, cv_id=None):
     snapshot = analysis.snapshot or {}
     criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
     criteria_source = snapshot.get("criteriaSource") or ("recruiter_confirmed" if snapshot.get("rubric") else "auto_from_jd")
@@ -60,6 +61,8 @@ def analysis_data(analysis, revision, candidate_name=None, include_debug=False, 
             screening_summary = None
     return {
         "id": analysis.id, "applicationId": analysis.application_id, "candidateName": candidate_name, "status": analysis.status,
+        **({"applicationStatus": application_status} if application_status is not None else {}),
+        **({"cvId": cv_id} if cv_id is not None else {}),
         "revision": analysis.revision, "stale": (analysis.revision != revision or analysis.prompt_version != PROMPT_VERSION
                                                  or (current_model is not None and analysis.model != current_model)),
         "recommendation": recommendation,

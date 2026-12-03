@@ -107,7 +107,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
           )}
         </div>
       </section>
-      {!saved && <section className="trust-strip container" aria-label="Cách LOCCV hỗ trợ tuyển dụng"><div><span>01 / KHÁM PHÁ</span><strong>Cơ hội theo thế mạnh</strong><p>So sánh yêu cầu, chọn bước đi tiếp theo.</p></div><div><span>02 / THẤU HIỂU</span><strong>Điểm số đi cùng bằng chứng</strong><p>Kỹ năng, kinh nghiệm và dự án được đối chiếu riêng.</p></div><a href="#/ai-guide"><span>03 / KIỂM CHỨNG</span><strong>Con người giữ quyền quyết định ↗</strong><p>Tìm hiểu cách đọc và xác minh kết quả AI.</p></a></section>}
+      {!saved && <section className="trust-strip container" aria-label="Cách LOCCV hỗ trợ tuyển dụng"><div><span>01 / KHÁM PHÁ</span><strong>Cơ hội theo thế mạnh</strong><p>So sánh yêu cầu, chọn bước đi tiếp theo.</p></div><div><span>02 / THẤU HIỂU</span><strong>Sàng lọc đi cùng bằng chứng</strong><p>Tiêu chí bắt buộc và ưu tiên được đối chiếu kèm trích dẫn từ CV.</p></div><a href="#/ai-guide"><span>03 / KIỂM CHỨNG</span><strong>Con người giữ quyền quyết định ↗</strong><p>Tìm hiểu cách đọc và xác minh kết quả AI.</p></a></section>}
       <section className="jobs-section" id="opportunities">
         <div className="container">
           <SkillExplorer value={skillInput} onChange={setSkillInput} />

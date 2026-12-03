@@ -156,6 +156,7 @@ def test_job_draft_calls_gemini_with_selected_criteria_and_never_creates_job(cli
         config = payload["generationConfig"]
         assert config["responseMimeType"] == "application/json"
         assert set(config["responseSchema"]["properties"]) == {"title", "description", "requirements"}
+        assert "additionalProperties" not in config["responseSchema"] and "additional_properties" not in config["responseSchema"]
         return gemini_response(draft)
 
     mock_gemini(monkeypatch, handler)

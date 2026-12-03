@@ -12,11 +12,11 @@ export const recommendationDescriptions: Record<ScreeningRecommendation, string>
 };
 
 export const statuses: Record<ApplicationStatus, string> = {
-  received: "Mới nhận",
-  reviewing: "Đang xem xét",
-  shortlisted: "Danh sách ngắn",
-  hired: "Trúng tuyển",
-  rejected: "Từ chối",
+  received: "Chờ sàng lọc",
+  reviewing: "Đang rà soát",
+  shortlisted: "Hồ sơ tiềm năng",
+  hired: "Mời phỏng vấn",
+  rejected: "Chưa phù hợp",
 };
 export const analysisStatuses = {
   pending: "Đang chờ",

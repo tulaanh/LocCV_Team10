@@ -144,6 +144,8 @@ export type Analysis = {
   id: string;
   applicationId: string;
   candidateName?: string;
+  applicationStatus?: ApplicationStatus;
+  cvId?: string;
   status: "pending" | "running" | "completed" | "failed";
   revision: number;
   stale: boolean;
@@ -173,6 +175,7 @@ export type Application = {
   analysis: Analysis | null;
 };
 export type AnalysisPage = Page<Analysis> & {
+  unfilteredTotal?: number;
   counts: Record<Analysis["status"], number>;
   recommendationCounts: Record<ScreeningRecommendation, number>;
   revision: number;

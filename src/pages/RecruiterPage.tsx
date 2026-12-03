@@ -452,6 +452,35 @@ function JobForm({
   );
 }
 
+const statusDescriptions: Record<ApplicationStatus, string> = {
+  received: "Hồ sơ mới tiếp nhận, chờ HR sàng lọc.",
+  reviewing: "HR đang đọc CV và đối chiếu bằng chứng.",
+  shortlisted: "CV có triển vọng, cần trao đổi làm rõ hoặc lưu dự phòng.",
+  hired: "Đạt yêu cầu vòng lọc CV, chuyển sang mời phỏng vấn.",
+  rejected: "Chưa đáp ứng yêu cầu vị trí trong đợt tuyển này.",
+};
+
+const statusOptions = (Object.entries(statuses) as [ApplicationStatus, string][]).map(([value, label]) => ({
+  value,
+  label,
+  description: statusDescriptions[value],
+}));
+
+type AnalysisFilter = "all" | ScreeningRecommendation | "processing";
+
+function unmetRequiredCriteria(item: Analysis) {
+  const criteria = item.criteria?.length ? item.criteria : item.rubric || [];
+  const matches = item.result?.requirementMatches;
+  if (!criteria.length || !matches?.length) return [];
+  const byId = new Map(matches.map((row) => [row.requirementId, row]));
+  return criteria
+    .filter((row) => row.importance !== "preferred")
+    .map((row) => ({ criterion: row, match: byId.get(row.id) }))
+    .filter((entry): entry is { criterion: (typeof criteria)[number]; match: NonNullable<typeof entry.match> } =>
+      !!entry.match && entry.match.status !== "met",
+    );
+}
+
 function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedApplicationId?: string }) {
   const {aiService, aiEnabled} = useAuth();
   const [applications, setApplications] = useState<Page<Application> | null>(
@@ -461,6 +490,9 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
   const [page, setPage] = useState(1),
     [rankPage, setRankPage] = useState(1),
     [version, setVersion] = useState(0);
+  const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>("all"),
+    [analysisQuery, setAnalysisQuery] = useState(""),
+    [debouncedQuery, setDebouncedQuery] = useState("");
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
@@ -476,6 +508,12 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
   const statusGeneration = useRef(0);
   const focusedRow = useRef<HTMLElement>(null);
   const scrolledToFocus = useRef(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(analysisQuery.trim());
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [analysisQuery]);
   useEffect(() => {
     if (focusedApplicationId && applications?.items.some(item => item.id === focusedApplicationId) && !scrolledToFocus.current) {
       focusedRow.current?.scrollIntoView({ block: "center" });
@@ -493,14 +531,21 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       if (busy || document.visibilityState === "hidden") { timer = setTimeout(load, 3000); return; }
       inFlight = true;
       const generation = statusGeneration.current;
+      const queryParams = new URLSearchParams({ page: String(rankPage), bucket: analysisFilter });
+      if (debouncedQuery) queryParams.set("q", debouncedQuery);
       try {
         const [nextApplications, nextAnalyses] = await Promise.all([
           api<Page<Application>>(`/jobs/${job.id}/applications?page=${page}${focusedApplicationId ? "&applicationId=" + encodeURIComponent(focusedApplicationId) : ""}`, { signal: controller.signal }),
-          api<AnalysisPage>(`/jobs/${job.id}/analyses?page=${rankPage}`, { signal: controller.signal }),
+          api<AnalysisPage>(`/jobs/${job.id}/analyses?${queryParams.toString()}`, { signal: controller.signal }),
         ]);
         if (controller.signal.aborted) return;
-        if (generation === statusGeneration.current) setApplications({ ...nextApplications, items: nextApplications.items.map(item => pendingStatuses.current.has(item.id) ? { ...item, status: pendingStatuses.current.get(item.id)! } : item) });
-        setAnalyses(nextAnalyses); setLoadError("");
+        if (generation === statusGeneration.current) {
+          setApplications({ ...nextApplications, items: nextApplications.items.map(item => pendingStatuses.current.has(item.id) ? { ...item, status: pendingStatuses.current.get(item.id)! } : item) });
+          setAnalyses({ ...nextAnalyses, items: nextAnalyses.items.map(item => pendingStatuses.current.has(item.applicationId) ? { ...item, applicationStatus: pendingStatuses.current.get(item.applicationId)! } : item) });
+        } else {
+          setAnalyses(nextAnalyses);
+        }
+        setLoadError("");
         setNames(previous => ({ ...previous, ...Object.fromEntries(nextApplications.items.map(item => [item.id, item.candidateName])) }));
         delay = aiEnabled !== false && nextAnalyses.counts.pending + nextAnalyses.counts.running > 0 ? 2000 : 15000;
       } catch (reason) {
@@ -513,7 +558,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
     const visible = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void load(); } };
     void load(); document.addEventListener("visibilitychange", visible);
     return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [job.id, page, rankPage, version, busy, aiEnabled, focusedApplicationId]);
+  }, [job.id, page, rankPage, analysisFilter, debouncedQuery, version, busy, aiEnabled, focusedApplicationId]);
   async function importFiles(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -598,18 +643,23 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       setBusy(false);
     }
   }
+  function applyApplicationStatus(id: string, nextStatus: ApplicationStatus) {
+    setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: nextStatus } : item) } : old);
+    setAnalyses(old => old ? { ...old, items: old.items.map(item => item.applicationId === id ? { ...item, applicationStatus: nextStatus } : item) } : old);
+  }
   async function status(id: string, value: ApplicationStatus) {
-    const previous = applications?.items.find(item => item.id === id)?.status;
+    const previous = applications?.items.find(item => item.id === id)?.status
+      ?? analyses?.items.find(item => item.applicationId === id)?.applicationStatus;
     if (!previous || previous === value || pendingStatuses.current.has(id)) return;
     pendingStatuses.current.set(id, value); statusGeneration.current++;
     setSavingStatuses(old => ({ ...old, [id]: true })); setError(""); setMessage("");
-    setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: value } : item) } : old);
+    applyApplicationStatus(id, value);
     try {
       const saved = await api<Application>(`/applications/${id}/status`, { ...json("PATCH", { status: value }), signal: AbortSignal.timeout(20000) });
-      setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: saved.status } : item) } : old);
+      applyApplicationStatus(id, saved.status);
       setMessage("Đã lưu trạng thái hồ sơ.");
     } catch (reason) {
-      setApplications(old => old ? { ...old, items: old.items.map(item => item.id === id ? { ...item, status: previous } : item) } : old);
+      applyApplicationStatus(id, previous);
       setError(`Chưa xác nhận được thay đổi trạng thái: ${(reason as Error).message}`);
     } finally {
       pendingStatuses.current.delete(id); statusGeneration.current++;
@@ -617,6 +667,17 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       setVersion(old => old + 1);
     }
   }
+  const activeResult = result
+    ? (analyses?.items.find(item => item.id === result.id)
+      || applications?.items.find(item => item.analysis?.id === result.id)?.analysis
+      || result)
+    : null;
+  const activeApp = activeResult ? applications?.items.find(item => item.id === activeResult.applicationId) : undefined;
+  const activeStatus = activeResult?.applicationStatus ?? activeApp?.status;
+  const activeCvId = activeResult?.cvId ?? activeApp?.cv.id;
+  const activeCandidateName = activeResult
+    ? (activeResult.candidateName || activeApp?.candidateName || names[activeResult.applicationId] || "Hồ sơ")
+    : "";
   return (
     <div className="workspace-stack">
       <ErrorNotice message={loadError} />
@@ -657,8 +718,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
               onChange={(event) => setAuthorized(event.target.checked)}
             />
             <span>
-              Tôi có quyền sử dụng các CV này và được phép gửi nội dung đến
-              {aiService} để đánh giá.
+              Tôi có quyền sử dụng các CV này và được phép gửi nội dung đến AI để đánh giá.
             </span>
           </label>
           <button className="secondary" disabled={busy || !job.isOpen || !files.length}>
@@ -715,27 +775,74 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
         <p className="muted">Phân tích/thử lại xử lý hồ sơ được phép dùng AI. Kết quả cùng CV, JD, model và phiên bản sàng lọc được dùng lại để tiết kiệm lượt.</p>
         {analyses && (
           <>
-            <div className="stats-grid">
+            <div className="stats-grid" role="group" aria-label="Lọc theo kết quả sàng lọc">
               {(["interview", "clarify", "hold"] as ScreeningRecommendation[]).map((key) => (
-                <div className="stat" key={key}>
+                <button
+                  type="button"
+                  className="stat stat-filter"
+                  key={key}
+                  aria-pressed={analysisFilter === key}
+                  onClick={() => {
+                    setAnalysisFilter(old => old === key ? "all" : key);
+                    setRankPage(1);
+                  }}
+                >
                   <strong>{analyses.recommendationCounts?.[key] ?? 0}</strong>
                   <span>{recommendationLabels[key]}</span>
-                </div>
+                </button>
               ))}
-              <div className="stat">
+              <button
+                type="button"
+                className="stat stat-filter"
+                aria-pressed={analysisFilter === "processing"}
+                onClick={() => {
+                  setAnalysisFilter(old => old === "processing" ? "all" : "processing");
+                  setRankPage(1);
+                }}
+              >
                 <strong>{analyses.counts.pending + analyses.counts.running + analyses.counts.failed}</strong>
                 <span>Chờ xử lý / Lỗi</span>
-              </div>
+              </button>
+            </div>
+            <div className="ai-filter-bar">
+              <input
+                type="search"
+                aria-label="Tìm ứng viên hoặc kỹ năng trong kết quả AI"
+                placeholder="Tìm theo tên hồ sơ, kỹ năng hoặc tóm tắt…"
+                value={analysisQuery}
+                onChange={(event) => {
+                  setAnalysisQuery(event.target.value);
+                  setRankPage(1);
+                }}
+              />
+              {(analysisFilter !== "all" || analysisQuery.trim() !== "") && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setAnalysisFilter("all");
+                    setAnalysisQuery("");
+                    setRankPage(1);
+                  }}
+                >
+                  Xem tất cả ({analyses.unfilteredTotal ?? analyses.total})
+                </button>
+              )}
             </div>
             <div className="table-wrap">
-              <table>
+              <table className="ai-results-table">
+                <colgroup>
+                  <col style={{ width: "40%" }} />
+                  <col style={{ width: "20%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "22%" }} />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>Hồ sơ</th>
-                    <th>Trạng thái AI</th>
-                    <th>Đề xuất sàng lọc</th>
+                    <th>Hồ sơ &amp; Tóm tắt</th>
+                    <th>Đề xuất</th>
                     <th>Tiêu chí đạt</th>
-                    <th>Chi tiết</th>
+                    <th>Tiến độ hồ sơ</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -748,38 +855,85 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
                           pref && pref.total ? `${pref.met}/${pref.total} ưu tiên` : "",
                         ].filter(Boolean).join(" · ")
                       : "—";
+                    const candidateLabel = item.candidateName || names[item.applicationId] || "Hồ sơ";
+                    const gaps = unmetRequiredCriteria(item);
+                    const appStatus = item.applicationStatus
+                      ?? applications?.items.find(app => app.id === item.applicationId)?.status;
                     return (
                       <tr key={item.id}>
-                        <td>
-                          {item.candidateName ||
-                            names[item.applicationId] ||
-                            "Hồ sơ"}
+                        <td className="ai-summary-cell">
+                          <button
+                            type="button"
+                            className="ai-summary-trigger"
+                            onClick={() => setResult(item)}
+                            title="Bấm để xem phiếu sàng lọc chi tiết"
+                          >
+                            <strong>{candidateLabel}</strong>
+                            {item.result?.summary && (
+                              <p className="ai-row-summary">{item.result.summary}</p>
+                            )}
+                            {!!item.result?.extractedSkills?.length && (
+                              <div className="ai-row-skills">
+                                {item.result.extractedSkills.slice(0, 3).map((skill, idx) => (
+                                  <span key={idx}>{skill}</span>
+                                ))}
+                                {item.result.extractedSkills.length > 3 && (
+                                  <span>+{item.result.extractedSkills.length - 3}</span>
+                                )}
+                              </div>
+                            )}
+                          </button>
                         </td>
                         <td>
-                          <span className={`pill ${item.status}`}>
-                            {analysisStatuses[item.status]}
-                          </span>
-                          {item.error && (
-                            <small className="error-inline">{item.error}</small>
+                          <div className="ai-status-stack">
+                            {item.status === "completed" && item.recommendation ? (
+                              <span className={`pill ${item.recommendation}`}>
+                                {recommendationLabels[item.recommendation]}
+                              </span>
+                            ) : (
+                              <span className={`pill ${item.status}`}>
+                                {analysisStatuses[item.status]}
+                              </span>
+                            )}
+                            {item.error && (
+                              <small className="error-inline">{item.error}</small>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span>{ratio || "—"}</span>
+                          {gaps.length > 0 && (
+                            <div className="ai-row-gaps" aria-label="Tiêu chí bắt buộc chưa đáp ứng">
+                              {gaps.slice(0, 2).map(({ criterion, match }) => (
+                                <span
+                                  key={criterion.id}
+                                  className={`gap-chip ${match.status}`}
+                                  title={`${criterion.text} (${match.status})`}
+                                >
+                                  {criterion.text}
+                                </span>
+                              ))}
+                              {gaps.length > 2 && <span className="gap-more">+{gaps.length - 2}</span>}
+                            </div>
                           )}
                         </td>
                         <td>
-                          {item.recommendation ? (
-                            <span className={`pill ${item.recommendation}`}>
-                              {recommendationLabels[item.recommendation]}
-                            </span>
+                          {appStatus ? (
+                            <div className="application-status-control">
+                              <ChoiceSelect
+                                compact
+                                menuTitle="Tiến độ xử lý hồ sơ"
+                                disabled={!!savingStatuses[item.applicationId]}
+                                label={`Tiến độ ${candidateLabel} (bảng AI)`}
+                                value={appStatus}
+                                onChange={value => void status(item.applicationId, value as ApplicationStatus)}
+                                options={statusOptions}
+                              />
+                              {savingStatuses[item.applicationId] && <small aria-live="polite">Đang lưu thay đổi…</small>}
+                            </div>
                           ) : (
                             "—"
                           )}
-                        </td>
-                        <td>{ratio || "—"}</td>
-                        <td>
-                          <button
-                            className="text-button"
-                            onClick={() => setResult(item)}
-                          >
-                            Xem phiếu sàng lọc
-                          </button>
                         </td>
                       </tr>
                     );
@@ -789,7 +943,9 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
             </div>
             {!analyses.items.length && (
               <p className="muted">
-                Chưa có phân tích cho phiên bản yêu cầu hiện tại.
+                {analysisFilter !== "all" || debouncedQuery
+                  ? "Không có hồ sơ phù hợp bộ lọc hiện tại."
+                  : "Chưa có phân tích cho phiên bản yêu cầu hiện tại."}
               </p>
             )}
             <Pager data={analyses} onPage={setRankPage} />
@@ -799,7 +955,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
       <section className="panel">
         <h2>Hồ sơ nhận được</h2>
         {focusedApplicationId && <a className="text-button" href="#/recruiter">Xem tất cả hồ sơ</a>}
-        <p className="muted">Tiến độ do nhà tuyển dụng cập nhật: mới nhận → đang xem xét → danh sách ngắn hoặc từ chối. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
+        <p className="muted">Tiến độ sàng lọc do nhà tuyển dụng cập nhật: chờ sàng lọc → đang rà soát → hồ sơ tiềm năng → mời phỏng vấn hoặc chưa phù hợp. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>
         {applications && (
           <>
             {focusedApplicationId && applications.items.length === 0 && <p>Không tìm thấy hồ sơ.</p>}
@@ -815,9 +971,7 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
                       · {dateLabel(item.createdAt)}
                     </p>
                   </div>
-                  <div className="application-status-control"><ChoiceSelect compact menuTitle="Tiến độ xử lý hồ sơ" disabled={!!savingStatuses[item.id]} label={`Trạng thái ${item.candidateName}`} value={item.status} onChange={value => void status(item.id, value as ApplicationStatus)} options={Object.entries(statuses).map(([value, label]) => ({ value, label, description: {
-                    received: "Hồ sơ đã được tiếp nhận, chờ xem xét.", reviewing: "Nhà tuyển dụng đang đọc và đánh giá hồ sơ.", shortlisted: "Được chọn vào vòng xem xét tiếp theo.", hired: "Ứng viên đã trúng tuyển vị trí này.", rejected: "Không tiếp tục với hồ sơ trong đợt tuyển này.",
-                  }[value] }))} />{savingStatuses[item.id] && <small aria-live="polite">Đang lưu thay đổi…</small>}</div>
+                  <div className="application-status-control"><ChoiceSelect compact menuTitle="Tiến độ xử lý hồ sơ" disabled={!!savingStatuses[item.id]} label={`Trạng thái ${item.candidateName}`} value={item.status} onChange={value => void status(item.id, value as ApplicationStatus)} options={statusOptions} />{savingStatuses[item.id] && <small aria-live="polite">Đang lưu thay đổi…</small>}</div>
                 </div>
                 {item.cover && <p className="cover-text">{item.cover}</p>}
                 <div className="button-row">
@@ -865,10 +1019,44 @@ function RecruiterWorkspace({ job, focusedApplicationId }: { job: Job; focusedAp
           </>
         )}
       </section>
-      {result && (
+      {activeResult && (
         <Modal title="Phiếu sàng lọc CV" onClose={() => setResult(null)}>
-          <AnalysisDetail item={result} />
-          <AIVerification key={result.id} item={result} onSaved={() => setVersion(value => value + 1)} />
+          <div className="modal-quick-actions">
+            <div>
+              <span className="section-kicker">ỨNG VIÊN</span>
+              <strong>{activeCandidateName}</strong>
+            </div>
+            <div className="button-row">
+              {activeStatus && (
+                <div className="application-status-control">
+                  <ChoiceSelect
+                    compact
+                    menuTitle="Tiến độ xử lý hồ sơ"
+                    disabled={!!savingStatuses[activeResult.applicationId]}
+                    label="Tiến độ hồ sơ"
+                    value={activeStatus}
+                    onChange={value => void status(activeResult.applicationId, value as ApplicationStatus)}
+                    options={statusOptions}
+                  />
+                </div>
+              )}
+              {activeCvId && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    void downloadCV(activeCvId).catch((reason) =>
+                      setError(reason.message),
+                    )
+                  }
+                >
+                  Tải CV
+                </button>
+              )}
+            </div>
+          </div>
+          <AnalysisDetail item={activeResult} />
+          <AIVerification key={activeResult.id} item={activeResult} onSaved={() => setVersion(value => value + 1)} />
         </Modal>
       )}
     </div>

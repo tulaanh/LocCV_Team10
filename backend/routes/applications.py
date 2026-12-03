@@ -1,10 +1,11 @@
 import csv
 import io
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import select, func, case, update
+from sqlalchemy import select, func, case, update, delete
 from sqlalchemy.exc import IntegrityError
 
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
@@ -12,7 +13,7 @@ from ..auth import candidate, recruiter
 from ..database import get_db
 from ..files import make_text_cv, store_upload
 from ..notifications import notify_recruiter
-from ..models import AIUsage, Analysis, Application, CV, StatusNotification, now
+from ..models import AIUsage, Analysis, AnalysisReview, Application, CV, RecruiterNotification, StatusNotification, now
 from ..presenters import analysis_data, application_data, paginate, paginate_applications
 from ..rubric import RECOMMENDATION_LABELS, RECOMMENDATIONS, evaluate_screening
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
@@ -115,6 +116,24 @@ def change_status(application_id: str, body: StatusInput, request: Request, user
     return application_data(application, db, request.app.state.settings)
 
 
+@router.delete("/applications/{application_id}")
+def withdraw_application(application_id: str, user=Depends(candidate), db=Depends(get_db)):
+    application = db.get(Application, application_id)
+    if not application:
+        raise HTTPException(404, "Không tìm thấy hồ sơ.")
+    if application.candidate_id != user.id:
+        raise HTTPException(403, "Bạn không có quyền rút hồ sơ này.")
+    analysis_ids = list(db.scalars(select(Analysis.id).where(Analysis.application_id == application.id)))
+    if analysis_ids:
+        db.execute(delete(AnalysisReview).where(AnalysisReview.analysis_id.in_(analysis_ids)))
+    db.execute(delete(Analysis).where(Analysis.application_id == application.id))
+    db.execute(delete(StatusNotification).where(StatusNotification.application_id == application.id))
+    db.execute(delete(RecruiterNotification).where(RecruiterNotification.application_id == application.id))
+    db.delete(application)
+    db.commit()
+    return {"withdrawn": True, "id": application_id}
+
+
 @router.post("/jobs/{job_id}/cv-imports", status_code=201)
 def import_cvs(job_id: str, request: Request, files: list[UploadFile] = File(...), authorized: bool = Form(False),
                user=Depends(recruiter), db=Depends(get_db)):
@@ -194,9 +213,21 @@ def ranked_tasks(db, job, settings):
     return rows
 
 
+def _analysis_matches_query(task, candidate_name: str | None, keyword: str) -> bool:
+    result = task.result or {}
+    haystack = "\n".join([
+        candidate_name or "",
+        str(result.get("summary") or ""),
+        " ".join(str(skill) for skill in (result.get("extractedSkills") or [])),
+        str(task.error or ""),
+    ]).casefold()
+    return keyword in haystack
+
+
 @router.get("/jobs/{job_id}/analyses")
 def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100),
-                 user=Depends(recruiter), db=Depends(get_db)):
+                 bucket: Literal["all", "interview", "clarify", "hold", "processing"] = "all",
+                 q: str = Query("", max_length=100), user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
     filters = [Analysis.job_id == job.id, Analysis.revision == job.revision,
                Analysis.model == request.app.state.settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION]
@@ -204,12 +235,51 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
     counts = {status: grouped.get(status, 0) for status in ("pending", "running", "completed", "failed")}
     rec_grouped = dict(db.execute(select(Analysis.recommendation, func.count()).where(*filters, Analysis.status == "completed").group_by(Analysis.recommendation)).all())
     recommendation_counts = {rec: rec_grouped.get(rec, 0) for rec in RECOMMENDATIONS}
+    filtered_filters = list(filters)
+    if bucket in RECOMMENDATIONS:
+        filtered_filters.extend([Analysis.status == "completed", Analysis.recommendation == bucket])
+    elif bucket == "processing":
+        filtered_filters.append(Analysis.status.in_(("pending", "running", "failed")))
+    order = (case((Analysis.status == "completed", 0), else_=1), Analysis.score.desc().nullslast(), Analysis.created_at, Analysis.id)
     start = (page - 1) * pageSize
-    tasks = db.scalars(select(Analysis).where(*filters).order_by(case((Analysis.status == "completed", 0), else_=1),
-        Analysis.score.desc().nullslast(), Analysis.created_at, Analysis.id).offset(start).limit(pageSize)).all()
-    names = dict(db.execute(select(Application.id, Application.candidate_name).where(Application.id.in_([task.application_id for task in tasks]))).all()) if tasks else {}
-    return {"items": [analysis_data(task, job.revision, names.get(task.application_id), include_debug=True) for task in tasks],
-            "total": sum(counts.values()), "page": page, "pageSize": pageSize, "counts": counts,
+    keyword = q.strip().casefold()
+    if keyword:
+        rows = db.execute(
+            select(Analysis, Application.candidate_name, Application.status, Application.cv_id)
+            .join(Application, Application.id == Analysis.application_id)
+            .where(*filtered_filters).order_by(*order)
+        ).all()
+        matched = [row for row in rows if _analysis_matches_query(row[0], row[1], keyword)]
+        filtered_total = len(matched)
+        items = [
+            analysis_data(task, job.revision, candidate_name, include_debug=True,
+                          application_status=app_status, cv_id=cv_id)
+            for task, candidate_name, app_status, cv_id in matched[start:start + pageSize]
+        ]
+    else:
+        filtered_total = sum(counts.values()) if bucket == "all" else (
+            db.scalar(select(func.count()).select_from(Analysis).where(*filtered_filters)) or 0
+        )
+        tasks = db.scalars(select(Analysis).where(*filtered_filters).order_by(*order).offset(start).limit(pageSize)).all()
+        app_rows = {
+            row.id: row
+            for row in db.execute(
+                select(Application.id, Application.candidate_name, Application.status, Application.cv_id)
+                .where(Application.id.in_([task.application_id for task in tasks]))
+            )
+        } if tasks else {}
+        items = [
+            analysis_data(
+                task, job.revision,
+                app_rows[task.application_id].candidate_name if task.application_id in app_rows else None,
+                include_debug=True,
+                application_status=app_rows[task.application_id].status if task.application_id in app_rows else None,
+                cv_id=app_rows[task.application_id].cv_id if task.application_id in app_rows else None,
+            )
+            for task in tasks
+        ]
+    return {"items": items, "total": filtered_total, "unfilteredTotal": sum(counts.values()),
+            "page": page, "pageSize": pageSize, "counts": counts,
             "recommendationCounts": recommendation_counts, "revision": job.revision}
 
 

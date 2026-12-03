@@ -1,6 +1,13 @@
-# Rà soát hệ thống hiện tại — 12/11/2026
+# Rà soát hệ thống hiện tại — 12/11/2026 (Cập nhật 03/12/2026)
 
 Đây là bản kết luận hiện hành, thay cho các trạng thái lỗi API key và số kiểm thử cũ trong nhật ký SYSTEM_REVIEW.md. Phạm vi gồm mã nguồn frontend, API, quyền truy cập, lưu trữ, luồng tuyển dụng, worker AI, rubric, benchmark, kiểm thử và cấu hình bàn giao. Không phải chứng nhận không còn lỗi hay kiểm toán bảo mật độc lập.
+
+> [!NOTE]
+> **Cập nhật 03/12/2026 (sau migration `20261130_skill_suggestions`):**
+> - Hệ thống sàng lọc đã chuyển sang `hr-screening-v1`: đánh giá theo tiêu chí **Bắt buộc (Must-have)** và **Ưu tiên (Nice-to-have)** (không chấm điểm `/100` hay trọng số `%`), phân loại tất định thành `Đề xuất phỏng vấn` / `Cân nhắc · Cần làm rõ` / `Chưa phù hợp hiện tại`, kèm câu hỏi phỏng vấn gợi ý.
+> - Phần đối chiếu con người lưu `humanRecommendation` và tính **tỷ lệ đồng thuận AI–HR** (`agreementRate`) thay cho điểm số và MAE.
+> - Đã bổ sung: cho phép ứng viên nộp nhiều hồ sơ/CV cho cùng một tin và rút hồ sơ (`DELETE /api/applications/{id}`), thông báo nhà tuyển dụng, lọc/tìm kiếm bảng kết quả AI (`bucket`, `q`), gợi ý kỹ năng/tiêu chí bằng Jina v3 và tạo JD nháp từ TopCV/Gemini.
+> - Kiểm thử xác minh gần nhất: **156 ca backend (`pytest`)**, **14 ca frontend (`vitest`)**, `tsc --noEmit` và `vite build` đạt; bộ E2E Playwright cần chạy lại khi kiểm thử trình duyệt.
 
 ## Kết luận và bằng chứng
 
@@ -25,12 +32,13 @@ Kiểm tra đọc môi trường đang cấu hình: PostgreSQL truy cập đư�
 
 Trạng thái tuyển dụng lưu tại `applications.status`, cập nhật bằng `PATCH /api/applications/{id}/status`. Backend kiểm tra chủ tin; ứng viên và nhà tuyển dụng khác không được sửa. Ứng viên xem trạng thái qua lịch sử ứng tuyển. Thay đổi này không sửa kết quả hay điểm AI.
 
-- **Mới nhận:** đã tiếp nhận, chưa bắt đầu xem xét.
-- **Đang xem xét:** nhà tuyển dụng đang đọc và đánh giá hồ sơ.
-- **Danh sách ngắn:** chọn để xem xét bước tiếp theo, chưa phải quyết định tuyển dụng.
-- **Từ chối:** không tiếp tục với hồ sơ trong tin này.
+- **Chờ sàng lọc (`received`):** đã tiếp nhận, chờ HR sàng lọc.
+- **Đang rà soát (`reviewing`):** HR đang đọc CV và đối chiếu bằng chứng.
+- **Hồ sơ tiềm năng (`shortlisted`):** CV có triển vọng, cần trao đổi làm rõ hoặc lưu dự phòng.
+- **Mời phỏng vấn (`hired`):** đạt yêu cầu vòng lọc CV, chuyển sang mời phỏng vấn.
+- **Chưa phù hợp (`rejected`):** chưa đáp ứng yêu cầu vị trí trong đợt tuyển này.
 
-Hiện cho phép chủ tin sửa lại giữa bốn trạng thái để khắc phục thao tác nhầm. Hệ thống chỉ lưu trạng thái hiện tại; chưa có nhật ký chuyển trạng thái, lịch phỏng vấn, đề nghị nhận việc hay trạng thái đã tuyển. Không nên trình bày như một hệ thống ATS đầy đủ. Đóng tin là dừng nhận hồ sơ, không xóa hoặc tự từ chối hồ sơ cũ. Mở lại cùng tin giữ hồ sơ cũ; đợt tuyển dụng độc lập nên tạo tin mới.
+Hiện cho phép chủ tin sửa lại giữa năm trạng thái để khắc phục thao tác nhầm. Hệ thống chỉ lưu trạng thái hiện tại và tập trạng thái đã từng đi qua từ bảng thông báo; chưa có nhật ký chuyển trạng thái đầy đủ, lịch phỏng vấn hay đề nghị nhận việc. Không nên trình bày như một hệ thống ATS đầy đủ. Đóng tin là dừng nhận hồ sơ, không xóa hoặc tự từ chối hồ sơ cũ. Mở lại cùng tin giữ hồ sơ cũ; đợt tuyển dụng độc lập nên tạo tin mới.
 
 ## Các nhóm chức năng đã đối chiếu
 
@@ -48,7 +56,7 @@ Career Lab đối chiếu từ khóa và tên kỹ năng tương đương như J
 
 ### CV và ứng tuyển
 
-Thư viện CV là nơi lưu file để dùng lại khi ứng tuyển; tải vào thư viện chưa tạo hồ sơ ứng tuyển và chưa tự gọi AI. Luồng ứng tuyển có chọn CV đã lưu, tải file hoặc nhập văn bản; phải xác nhận gửi hồ sơ. Đồng ý AI là lựa chọn riêng. Mỗi ứng viên chỉ ứng tuyển một lần cho một tin; không đồng ý AI vẫn nhận hồ sơ để xem xét thủ công.
+Thư viện CV là nơi lưu file để dùng lại khi ứng tuyển; tải vào thư viện chưa tạo hồ sơ ứng tuyển và chưa tự gọi AI. Luồng ứng tuyển có chọn CV đã lưu, tải file hoặc nhập văn bản; phải xác nhận gửi hồ sơ. Đồng ý AI là lựa chọn riêng. Ứng viên có thể nộp lại nhiều lần hoặc nộp nhiều CV cho cùng một tin, và có thể rút hồ sơ đã nộp (`DELETE /api/applications/{id}`); không đồng ý AI vẫn nhận hồ sơ để xem xét thủ công.
 
 Nhà tuyển dụng nhập CV từ nguồn khác chỉ sau khi xác nhận quyền sử dụng/gửi AI; không tự tạo tài khoản ứng viên. Nhập lô báo kết quả từng file. Kiểm tra trùng nội dung hiện có ở tầng ứng dụng; hai request nhập trùng đồng thời chưa có ràng buộc hash theo tin ở DB, là hạng mục cần bổ sung idempotency khi mở rộng.
 
@@ -58,21 +66,21 @@ CV ở private bucket, tải qua API kiểm tra chủ CV/nhà tuyển dụng nh�
 
 ### AI, rubric và hàng đợi
 
-Luồng hiện tại: CV/JD → trích xuất và giảm thông tin liên hệ → snapshot JD/rubric → hàng đợi DB → API model → kiểm tra schema/bằng chứng → backend tính điểm → giải thích và nhà tuyển dụng xem xét. Chưa có model tự huấn luyện, embedding hoặc RAG.
+Luồng hiện tại: CV/JD → trích xuất và giảm thông tin liên hệ → snapshot JD/tiêu chí → hàng đợi DB → API model → kiểm tra schema/bằng chứng → backend phân loại tất định → giải thích, gợi ý câu hỏi phỏng vấn và nhà tuyển dụng xem xét. Chưa có model tự huấn luyện hay RAG hoàn chỉnh (Jina v3 mới dùng cho gợi ý kỹ năng/tiêu chí và tìm mẫu JD khi đăng tin).
 
-Tin có rubric được con người xác nhận dùng `cv-match-v3`: mỗi yêu cầu có quy tắc đủ/một phần, trọng số, nhóm và mức bắt buộc/ưu tiên. Model phân loại `met`, `partial`, `not_evidenced`, `contradicted`; backend tính lần lượt 100%, 50%, 0%, 0% trọng số. Tổng trọng số bằng 100%; trọng số ba nhóm không nhân thêm lần nữa. Tin chưa có rubric vẫn dùng cách ba nhóm cũ và cần được ghi rõ khi so sánh kết quả.
+Tin có rubric được con người xác nhận hoặc tin dùng tiêu chí tách từ JD đều chạy `hr-screening-v1`: mỗi tiêu chí có quy tắc đáp ứng đủ/một phần, nhóm và mức **Bắt buộc** hoặc **Ưu tiên** (không chia trọng số `%`). Model phân loại `met`, `partial`, `not_evidenced`, `contradicted`; backend phân loại tất định thành `Đề xuất phỏng vấn`, `Cân nhắc · Cần làm rõ` hoặc `Chưa phù hợp hiện tại`.
 
-“Bắt buộc” dùng để cảnh báo cần xác minh, chưa tự loại ứng viên. Không có bằng chứng trong CV không đồng nghĩa ứng viên thiếu năng lực. Điểm 80/100 là mức đáp ứng rubric theo quy tắc đang cấu hình, không phải xác suất phù hợp 80% hay xác suất làm việc tốt.
+“Bắt buộc” dùng để phân loại mức ưu tiên xem xét và cảnh báo cần xác minh, chưa tự loại ứng viên. Không có bằng chứng trong CV không đồng nghĩa ứng viên thiếu năng lực.
 
 Kiểm tra trích dẫn có trong văn bản giúp phát hiện bằng chứng bịa, nhưng chưa chứng minh trích dẫn hỗ trợ đúng kết luận. Model vẫn có thể suy luận sai, bị ảnh hưởng prompt injection hoặc bất ổn giữa các lần gọi. Không dùng các thuộc tính nhạy cảm làm tiêu chí tuyển dụng; giảm thông tin liên hệ không bảo đảm CV đã hoàn toàn ẩn danh.
 
-Cache phân biệt CV, snapshot JD/revision, provider/model và prompt. Đổi tiêu chí tạo revision mới, không trộn điểm cũ vào kết quả hiện hành. Kết quả cũ có thể được giữ để xem lịch sử. Hàng đợi có lease, retry, timeout và phục hồi; lỗi giữ điểm null. Worker, preflight sinh nội dung và công cụ đánh giá dùng chung quota DB 20/ngày; fallback request cũng có thể tiêu lượt. Ngày quota theo UTC, tương ứng đặt lại lúc 07:00 giờ Việt Nam.
+Cache phân biệt CV, snapshot JD/revision, provider/model, temperature, consensus runs và prompt. Đổi tiêu chí tạo revision mới, không trộn kết quả cũ vào kết quả hiện hành. Kết quả cũ có thể được giữ để xem lịch sử. Hàng đợi có lease, retry, timeout và phục hồi; lỗi giữ kết quả rỗng. Worker, tạo JD nháp và công cụ đánh giá dùng chung quota DB 20/ngày; fallback request cũng có thể tiêu lượt. Ngày quota theo UTC, tương ứng đặt lại lúc 07:00 giờ Việt Nam.
 
 Kiến trúc vận hành một instance/process; chưa nghiệm thu nhiều replica, distributed queue, giám sát/SLA hoặc hạn mức riêng theo từng người dùng.
 
 ### Đối chiếu con người và đo chất lượng
 
-Nhận định đồng ý/không đồng ý/cần xác minh, điểm tham chiếu và ghi chú được lưu riêng tại `analysis_reviews`, không ghi đè điểm AI. “Cần xác minh” cho phép chưa chấm điểm; MAE chỉ dùng phản hồi có điểm. Dashboard chỉ tổng hợp kết quả thuộc revision/model/prompt hiện hành.
+Nhận định đồng ý/không đồng ý/cần xác minh, kết luận sàng lọc của HR (`humanRecommendation`) và cơ sở đối chiếu được lưu riêng tại `analysis_reviews`, không ghi đè kết quả AI. “Cần xác minh” cho phép lưu mà chưa chốt kết luận sàng lọc; tỷ lệ đồng thuận `agreementRate` chỉ tính trên các phản hồi đồng ý/không đồng ý. Dashboard chỉ tổng hợp kết quả thuộc revision/model/prompt hiện hành.
 
 Người xem đã thấy điểm AI có thể bị ảnh hưởng khi chấm. Các phản hồi này là giám sát vận hành, chưa phải bộ nhãn độc lập và không tự huấn luyện lại model. Mỗi kết quả hiện chỉ giữ phản hồi mới nhất; chưa có nhiều người chấm độc lập trong UI hay lịch sử sửa đầy đủ.
 

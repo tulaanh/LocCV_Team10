@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.ai import AnalysisWorker, GeminiAnalyzer, safe_error, validate_evidence
+from backend.ai import AnalysisWorker, GeminiAnalyzer, gemini_response_schema, safe_error, validate_evidence
 from backend.auth import Identity, get_identity
 from backend.config import Settings
 from backend.main import create_app
@@ -179,7 +179,7 @@ def test_gemini_sdk_boundary_and_no_tools(monkeypatch):
     adapter = GeminiAnalyzer(Settings(gemini_api_key="not-a-real-key", ai_timeout=60))
     assert asyncio.run(adapter.analyze("CV text", {"title": "React"}, "test-model")) == result
     assert captured["client"]["http_options"].timeout == 60000
-    assert captured["config"].response_schema is AIResult
+    assert captured["config"].response_schema == gemini_response_schema(AIResult)
     assert captured["config"].temperature == 0.0
     assert captured["config"].seed == 0
     assert not captured["config"].tools

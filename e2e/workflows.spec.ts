@@ -347,7 +347,7 @@ test('candidate uploads, applies, sees history and saves a job', async ({page}) 
   await page.getByRole('link', {name: 'Theo dõi hồ sơ'}).click();
   await expect(page.getByRole('heading', {name: 'Hồ sơ đã nộp', exact: true})).toBeVisible();
   await expect(page.getByText('candidate.docx', {exact: true})).toBeVisible();
-  await expect(page.locator('.application-progress [aria-current=step]').filter({hasText: 'Đã tiếp nhận'})).toBeVisible();
+  await expect(page.locator('.application-progress [aria-current=step]').filter({hasText: 'Chờ sàng lọc'})).toBeVisible();
   await page.screenshot({path: 'artifacts/candidate-history.png', fullPage: true});
   await page.getByRole('link', {name: 'Tin đã lưu', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React'})).toBeVisible();
@@ -389,8 +389,8 @@ test('recruiter creates a job, imports a mixed batch, reviews scores and exports
   await page.screenshot({path: 'artifacts/ai-verification.png'});
   await page.getByRole('button', {name: 'Đóng cửa sổ'}).click();
   await page.getByRole('combobox', {name: 'Trạng thái imported.docx'}).click();
-  await page.getByRole('option', {name: 'Danh sách ngắn', exact: true}).click();
-  await expect(page.getByRole('combobox', {name: 'Trạng thái imported.docx'})).toHaveText('Danh sách ngắn');
+  await page.getByRole('option', {name: 'Hồ sơ tiềm năng', exact: true}).click();
+  await expect(page.getByRole('combobox', {name: 'Trạng thái imported.docx'})).toHaveText('Hồ sơ tiềm năng');
   const download = page.waitForEvent('download');
   await page.getByRole('button', {name: 'Xuất CSV'}).click();
   expect((await download).suggestedFilename()).toBe('loccv-results.csv');
@@ -509,7 +509,7 @@ test('recruiter confirms requirement rubric and sees deterministic matching', as
   await page.getByRole('button', {name: 'Gửi nội dung CV để phân tích'}).click();
   const ranked = page.getByRole('row', {name: /CV rubric fixture.*Đề xuất phỏng vấn/});
   await expect(ranked).toBeVisible({timeout: 20000});
-  await ranked.getByRole('button', {name: 'Xem phiếu sàng lọc'}).click();
+  await ranked.locator('.ai-summary-trigger').click();
   await expect(dialog.getByRole('heading', {name: 'Đối chiếu bằng chứng từng yêu cầu'})).toBeVisible();
   await expect(dialog.locator('.requirement-result')).toContainText('Thực hành React');
   await expect(dialog.locator('.requirement-result')).toContainText('Đáp ứng');
@@ -667,7 +667,7 @@ test('status choices update immediately, survive polling, rollback on failure an
   await page.getByRole('button', {name: /Lập trình viên Frontend React/}).click();
   const row = page.locator('.applicant-row').filter({has: page.getByRole('heading', {name: 'Ứng viên thử', exact: true})});
   const control = row.getByRole('combobox', {name: 'Trạng thái Ứng viên thử', exact: true});
-  await expect(control).toHaveText('Mới nhận');
+  await expect(control).toHaveText('Chờ sàng lọc');
   let releaseFailure!: () => void, releaseSuccess!: () => void;
   const failure = new Promise<void>(resolve => { releaseFailure = resolve; });
   const success = new Promise<void>(resolve => { releaseSuccess = resolve; });
@@ -681,29 +681,29 @@ test('status choices update immediately, survive polling, rollback on failure an
     await control.click();
     const menu = page.getByRole('listbox');
     expect(await menu.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    await page.getByRole('option', {name: 'Danh sách ngắn', exact: true}).click();
-    await expect(control).toHaveText('Danh sách ngắn'); await expect(control).toBeDisabled();
+    await page.getByRole('option', {name: 'Hồ sơ tiềm năng', exact: true}).click();
+    await expect(control).toHaveText('Hồ sơ tiềm năng'); await expect(control).toBeDisabled();
     await expect(row.getByText('Đang lưu thay đổi…', {exact: true})).toBeVisible();
     const poll = page.waitForResponse(response => response.url().includes('/jobs/frontend-react/applications?'));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await poll;
-    await expect(control).toHaveText('Danh sách ngắn');
+    await expect(control).toHaveText('Hồ sơ tiềm năng');
     releaseFailure();
     await expect(page.getByRole('alert')).toContainText('Chưa xác nhận được thay đổi trạng thái');
-    await expect(control).toHaveText('Mới nhận'); await expect(control).toBeEnabled();
-    await control.click(); await page.getByRole('option', {name: 'Đang xem xét', exact: true}).click();
-    await expect(control).toHaveText('Đang xem xét'); await expect(control).toBeDisabled();
+    await expect(control).toHaveText('Chờ sàng lọc'); await expect(control).toBeEnabled();
+    await control.click(); await page.getByRole('option', {name: 'Đang rà soát', exact: true}).click();
+    await expect(control).toHaveText('Đang rà soát'); await expect(control).toBeDisabled();
     releaseSuccess();
     await expect(page.getByRole('status')).toContainText('Đã lưu trạng thái hồ sơ.');
     await page.reload();
     await page.getByRole('button', {name: /Lập trình viên Frontend React/}).click();
-    await expect(control).toHaveText('Đang xem xét');
+    await expect(control).toHaveText('Đang rà soát');
     await page.getByRole('button', {name: 'Đăng xuất', exact: true}).click();
     await expect(page).toHaveURL(/\/#\/$/);
     await expect(page.getByRole('link', {name: 'Đăng nhập', exact: true})).toBeVisible();
     await login(page, 'candidate'); await page.goto('/#/history');
     const submitted = page.locator('.application-list article').filter({has: page.getByRole('heading', {name: 'Lập trình viên Frontend React', exact: true})});
-    await expect(submitted).toContainText('Đang xem xét');
+    await expect(submitted).toContainText('Đang rà soát');
   } finally { releaseFailure(); releaseSuccess(); }
 });
 
@@ -734,16 +734,16 @@ test('candidate sees a new recruiter decision and reads it on mobile', async ({p
     headers: {Authorization: 'Bearer recruiter'}, data: {status: 'hired'}
   });
   expect(update.ok()).toBeTruthy();
-  await expect(page.locator('.notification-toast')).toContainText('trúng tuyển', {timeout: 18000});
+  await expect(page.locator('.notification-toast')).toContainText('mời phỏng vấn', {timeout: 18000});
   await bell.click();
-  await page.getByRole('dialog').getByRole('button', {name: /trúng tuyển vị trí Chuyên viên chăm sóc khách hàng/}).click();
+  await page.getByRole('dialog').getByRole('button', {name: /mời phỏng vấn vị trí Chuyên viên chăm sóc khách hàng/}).click();
   await expect(page).toHaveURL(new RegExp('/history/' + id + '$'));
-  await expect(page.locator('.application-progress [aria-current=step]')).toContainText('Trúng tuyển');
+  await expect(page.locator('.application-progress [aria-current=step]')).toContainText('Mời phỏng vấn');
   await expect(page.locator('.application-progress .reached')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await page.reload();
   await bell.click();
-  await expect(page.getByRole('dialog').getByRole('button', {name: /trúng tuyển vị trí Chuyên viên chăm sóc khách hàng/})).toContainText('Đã đọc');
+  await expect(page.getByRole('dialog').getByRole('button', {name: /mời phỏng vấn vị trí Chuyên viên chăm sóc khách hàng/})).toContainText('Đã đọc');
 });
 
 

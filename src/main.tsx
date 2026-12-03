@@ -74,8 +74,8 @@ function App() {
             dụng.
           </p>
           <p>
-            Phân tích AI là tùy chọn. Khi được cho phép, văn bản CV được gửi đến
-            {aiService} để đối chiếu kỹ năng, kinh nghiệm và dự án.{" "}
+            Phân tích AI là tùy chọn. Khi được cho phép, văn bản CV được gửi đến{" "}
+            {aiService} để đối chiếu tiêu chí tuyển dụng và trích dẫn bằng chứng.{" "}
             {aiService === "NineRouter" ? "NineRouter chuyển tiếp nội dung đến model được cấu hình. Nhà cung cấp trung gian và model có thể có chính sách lưu trữ dữ liệu riêng; hãy ưu tiên CV giả lập trong bản đồ án." : <>Gemini free tier có thể sử dụng nội dung để cải thiện dịch vụ.{" "}<a
               href="https://ai.google.dev/gemini-api/docs/pricing"
               target="_blank"

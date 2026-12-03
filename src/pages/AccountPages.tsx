@@ -13,9 +13,9 @@ import type { Application, CV, Page, Company } from "../types";
 
 function ApplicationProgress({ item }: { item: Application }) {
   const steps = [
-    ["received", "Đã tiếp nhận"], ["reviewing", "Đang xem xét"],
-    ["shortlisted", "Vào danh sách ngắn"],
-    item.status === "rejected" ? ["rejected", "Từ chối"] : ["hired", "Trúng tuyển"],
+    ["received", "Chờ sàng lọc"], ["reviewing", "Đang rà soát"],
+    ["shortlisted", "Hồ sơ tiềm năng"],
+    item.status === "rejected" ? ["rejected", "Chưa phù hợp"] : ["hired", "Mời phỏng vấn"],
   ];
   return <ol className="application-progress" aria-label="Tiến độ xét duyệt">
     {steps.map(([step, label]) => {
@@ -34,6 +34,10 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
   const { aiEnabled } = useAuth();
   const [data, setData] = useState<Page<Application> | null>(null),
     [page, setPage] = useState(1),
+    [version, setVersion] = useState(0),
+    [withdrawing, setWithdrawing] = useState<Application | null>(null),
+    [busy, setBusy] = useState(false),
+    [message, setMessage] = useState(""),
     [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -64,7 +68,27 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [page, aiEnabled, applicationId]);
+  }, [page, aiEnabled, applicationId, version]);
+  async function withdraw(item: Application) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api(`/applications/${item.id}`, { method: "DELETE" });
+      setWithdrawing(null);
+      setMessage("Đã rút hồ sơ ứng tuyển.");
+      if (applicationId === item.id) {
+        window.location.hash = "#/history";
+      } else {
+        if (data?.items.length === 1 && page > 1) setPage(page - 1);
+        setVersion((value) => value + 1);
+      }
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <main className="workspace container">
       <h1>Hồ sơ đã nộp</h1>
@@ -73,6 +97,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
       </p>
       {applicationId && <a className="text-button" href="#/history">Xem tất cả hồ sơ đã nộp</a>}
       <ErrorNotice message={error} />
+      {message && <p className="success-note" role="status">{message}</p>}
       {!data && !error && <Loading />}
       {data && (
         <>
@@ -90,16 +115,30 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
                 </div>
                 <ApplicationProgress item={item} />
                 <p>{item.cv.filename}</p>
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    void downloadCV(item.cv.id).catch((reason) =>
-                      setError(reason.message),
-                    )
-                  }
-                >
-                  Tải CV
-                </button>
+                <div className="button-row">
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      void downloadCV(item.cv.id).catch((reason) =>
+                        setError(reason.message),
+                      )
+                    }
+                  >
+                    Tải CV
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setError("");
+                      setMessage("");
+                      setWithdrawing(item);
+                    }}
+                  >
+                    Rút hồ sơ
+                  </button>
+                </div>
                 <p className="muted">
                   {!item.aiConsent
                     ? "Bạn đã chọn xem xét thủ công."
@@ -125,6 +164,39 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
           )}
           <Pager data={data} onPage={setPage} />
         </>
+      )}
+      {withdrawing && (
+        <Modal
+          title="Xác nhận rút hồ sơ"
+          onClose={() => {
+            if (!busy) setWithdrawing(null);
+          }}
+        >
+          <p>
+            Bạn có chắc muốn rút hồ sơ ứng tuyển vị trí <strong>{withdrawing.jobTitle}</strong> ({withdrawing.cv.filename})?
+          </p>
+          <p className="muted">
+            Hồ sơ và kết quả sàng lọc AI gắn với lần nộp này sẽ bị xóa khỏi danh sách của nhà tuyển dụng. File CV vẫn được giữ trong thư viện CV của bạn.
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setWithdrawing(null)}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="danger-button"
+              disabled={busy}
+              onClick={() => void withdraw(withdrawing)}
+            >
+              {busy ? "Đang rút…" : "Xác nhận rút hồ sơ"}
+            </button>
+          </div>
+        </Modal>
       )}
     </main>
   );
@@ -189,7 +261,7 @@ export function ProfilePage() {
       </form>
     </section>
     {candidate ? <section className="panel"><div className="panel-heading"><div><span className="section-kicker">SẴN SÀNG ỨNG TUYỂN</span><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2></div></div>
-      <p className="muted">PDF/DOCX tối đa 5 MB. PDF ảnh thử OCR tối đa 5 trang; bạn nên kiểm tra văn bản nhận dạng. Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
+      <p className="muted">Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
       <FilePicker label="Tải thêm CV" disabled={busy} resetAfterPick onFiles={files => void upload(files[0])} />
       {!cvs && !error && <Loading />}
       {cvs && <>{cvs.items.length ? <ul className="cv-library">{cvs.items.map(cv => <li key={cv.id}><span className="cv-document-icon" aria-hidden="true">CV</span><span className="cv-library-name"><span>{cv.filename}</span><small>Đã thêm {dateLabel(cv.createdAt)}</small></span><div className="button-row"><button className="text-button" onClick={() => void downloadCV(cv.id).catch(reason => setError(reason.message))}>Tải xuống</button><button className="danger-button" disabled={busy} onClick={() => void remove(cv.id)}>Xóa</button></div></li>)}</ul> : <div className="library-empty"><strong>Chuẩn bị hồ sơ cho cơ hội tiếp theo</strong><p>Thêm CV đầu tiên của bạn bằng nút chọn tệp phía trên.</p></div>}<Pager data={cvs} onPage={setPage} /></>}

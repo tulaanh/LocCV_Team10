@@ -337,3 +337,30 @@ def test_cached_analysis_creates_recruiter_notice(client, app, job, cv):
     assert response.status_code == 201 and response.json()["analysis"]["status"] == "completed"
     recent = client.get("/api/me/notifications", headers=headers("recruiter")).json()["items"][:2]
     assert {item["kind"] for item in recent} == {"application_received", "analysis_completed"}
+
+
+def test_candidate_withdraw_application_cascades_and_frees_cv(client, app, job, cv):
+    application = apply(client, job, cv)
+    assert process(app)
+    analysis_id = application["analysis"]["id"]
+
+    assert client.patch(f"/api/applications/{application['id']}/status", headers=headers("recruiter"),
+                        json={"status": "reviewing"}).status_code == 200
+    assert client.put(f"/api/analyses/{analysis_id}/review", headers=headers("recruiter"),
+                      json={"verdict": "agree", "humanRecommendation": "interview",
+                            "note": "Ứng viên có kinh nghiệm React phù hợp với yêu cầu."}).status_code == 200
+
+    assert client.delete(f"/api/applications/{application['id']}", headers=headers("recruiter")).status_code == 403
+    assert client.delete(f"/api/applications/{application['id']}", headers=headers("other")).status_code == 403
+    assert client.delete("/api/applications/missing", headers=headers()).status_code == 404
+
+    withdrawn = client.delete(f"/api/applications/{application['id']}", headers=headers())
+    assert withdrawn.status_code == 200
+    assert withdrawn.json() == {"withdrawn": True, "id": application["id"]}
+
+    assert client.get("/api/me/applications", headers=headers()).json()["total"] == 0
+    assert client.get(f"/api/jobs/{job['id']}/applications", headers=headers("recruiter")).json()["total"] == 0
+    assert client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["total"] == 0
+    assert client.get("/api/me/notifications", headers=headers()).json()["total"] == 0
+    assert client.get("/api/me/notifications", headers=headers("recruiter")).json()["total"] == 0
+    assert client.delete(f"/api/cvs/{cv['id']}", headers=headers()).status_code == 200

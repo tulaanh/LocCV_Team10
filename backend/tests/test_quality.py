@@ -70,3 +70,69 @@ def test_uncertain_review_can_remain_unclassified_without_biasing_agreement(clie
     assert client.put(endpoint, headers=headers("recruiter"), json={**body, "verdict": "agree", "humanRecommendation": "interview"}).status_code == 200
     report = client.get(f"/api/jobs/{job['id']}/insights", headers=headers("recruiter")).json()
     assert report["agreed"] == 1 and report["agreementRate"] == 100.0
+
+
+def test_analyses_filter_bucket_query_and_status_metadata(client, app, job, cv):
+    from backend.schemas import AIResult, RequirementMatch
+
+    first = apply(client, job, cv)
+    assert process(app)
+
+    class ClarifyAnalyzer:
+        async def analyze(self, text, snapshot, model):
+            criteria = snapshot.get("criteria") or []
+            return AIResult(
+                extractedSkills=["Vue", "GraphQL"],
+                requirementMatches=[
+                    RequirementMatch(
+                        requirementId=row["id"],
+                        evidence=[text.splitlines()[0]],
+                        missing=["Cần xác minh số năm kinh nghiệm."],
+                        explanation="Mới đáp ứng một phần.",
+                        status="partial",
+                    )
+                    for row in criteria
+                ],
+                strengths=["Có kinh nghiệm frontend"],
+                concerns=["Cần hỏi thêm về thời gian"],
+                interviewQuestions=[],
+                summary="Ứng viên Vue cần làm rõ kinh nghiệm.",
+            )
+
+    app.state.analyzer = ClarifyAnalyzer()
+    second_res = client.post(
+        f"/api/jobs/{job['id']}/cv-imports/text",
+        headers=headers("recruiter"),
+        json={"name": "Nguyễn Thị Minh", "text": "Lập trình viên Vue và GraphQL có dự án nội bộ.", "authorized": True},
+    )
+    assert second_res.status_code == 201
+    assert process(app)
+
+    pending_res = client.post(
+        f"/api/jobs/{job['id']}/cv-imports/text",
+        headers=headers("recruiter"),
+        json={"name": "Trần Chờ Xử Lý", "text": "Hồ sơ đang chờ phân tích AI trong hàng đợi.", "authorized": True},
+    )
+    assert pending_res.status_code == 201
+
+    all_data = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()
+    assert all_data["total"] == all_data["unfilteredTotal"] == 3
+    assert all_data["recommendationCounts"]["interview"] == 1
+    assert all_data["recommendationCounts"]["clarify"] == 1
+    assert all_data["counts"]["pending"] == 1
+    assert all(item["applicationStatus"] == "received" and item["cvId"] for item in all_data["items"])
+
+    clarify = client.get(f"/api/jobs/{job['id']}/analyses?bucket=clarify", headers=headers("recruiter")).json()
+    assert clarify["total"] == 1 and clarify["unfilteredTotal"] == 3
+    assert clarify["items"][0]["candidateName"] == "Nguyễn Thị Minh"
+    assert clarify["recommendationCounts"]["interview"] == 1
+
+    processing = client.get(f"/api/jobs/{job['id']}/analyses?bucket=processing", headers=headers("recruiter")).json()
+    assert processing["total"] == 1 and processing["items"][0]["status"] == "pending"
+
+    by_skill = client.get(f"/api/jobs/{job['id']}/analyses?q=graphql", headers=headers("recruiter")).json()
+    assert by_skill["total"] == 1 and by_skill["items"][0]["candidateName"] == "Nguyễn Thị Minh"
+
+    client.patch(f"/api/applications/{first['id']}/status", headers=headers("recruiter"), json={"status": "shortlisted"})
+    interview = client.get(f"/api/jobs/{job['id']}/analyses?bucket=interview", headers=headers("recruiter")).json()
+    assert interview["total"] == 1 and interview["items"][0]["applicationStatus"] == "shortlisted"

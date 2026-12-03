@@ -242,6 +242,22 @@ def aggregate_results(results: list[AIResult], criteria: list[dict]) -> AIResult
     )
 
 
+def gemini_response_schema(result_type):
+    schema = result_type.model_json_schema()
+
+    def strip_unsupported(value):
+        if isinstance(value, dict):
+            value.pop("additionalProperties", None)
+            for child in value.values():
+                strip_unsupported(child)
+        elif isinstance(value, list):
+            for child in value:
+                strip_unsupported(child)
+
+    strip_unsupported(schema)
+    return schema
+
+
 class GeminiAnalyzer:
     def __init__(self, settings):
         self.settings = settings
@@ -274,7 +290,7 @@ class GeminiAnalyzer:
                 config=types.GenerateContentConfig(
                     system_instruction=instruction,
                     response_mime_type="application/json",
-                    response_schema=result_type,
+                    response_schema=gemini_response_schema(result_type),
                     temperature=self.settings.ai_temperature,
                     seed=0 if result_type is AIResult else None,
                 ),
@@ -486,6 +502,8 @@ class AnalysisWorker:
                     self.reserve_request()
                     with self.sessions() as db:
                         current = db.get(Analysis, task_id)
+                        if current is None:
+                            return True
                         current.attempts += 1
                         db.commit()
                     async with asyncio.timeout(self.settings.ai_timeout):
