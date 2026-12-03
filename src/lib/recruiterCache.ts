@@ -1,4 +1,4 @@
-// Kept only while the recruiter workspace is mounted; never persisted to storage.
+// Scoped to the current recruiter session and kept only in memory.
 export class RecruiterCache {
   private entries = new Map<string, { value: unknown; expires: number }>();
   private generation = 0;

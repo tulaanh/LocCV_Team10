@@ -1,20 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "./auth";
-import { api, json } from "./lib/api";
+import { api, ApiError, cachedPublicJob, json } from "./lib/api";
 import { validateCV } from "./lib/format";
 import { ErrorNotice, JobCard, Loading, Modal } from "./components/Common";
 import { FilePicker } from "./components/FilePicker";
 import { ChoiceCards, ChoiceSelect } from "./components/Choices";
-import type { Application, CV, Job, Page } from "./types";
+import type { Application, CV, Job, JobCardData, Page } from "./types";
+
+type JobWithRelated = Job & { relatedJobs?: JobCardData[] };
 
 export function JobDetail({ id }: { id: string }) {
   const { user } = useAuth();
-  const [job, setJob] = useState<Job | null>(null),
-    [related, setRelated] = useState<Job[] | null>(null);
+  const jobPath = `/jobs/${encodeURIComponent(id)}?includeRelated=true`;
+  const [job, setJob] = useState<JobWithRelated | null>(() => cachedPublicJob<JobWithRelated>(jobPath) ?? null);
+  const [jobVerified, setJobVerified] = useState(false);
+  const related = job?.relatedJobs ?? [];
   const [error, setError] = useState(""),
     [saved, setSaved] = useState(false),
     [saving, setSaving] = useState(false);
-  const [relatedError, setRelatedError] = useState(false);
   const [open, setOpen] = useState(false);
   const [savedCVs, setSavedCVs] = useState<CV[]>([]);
   const [savedCVsLoaded, setSavedCVsLoaded] = useState(false);
@@ -22,22 +25,20 @@ export function JobDetail({ id }: { id: string }) {
   const [appliedChecked, setAppliedChecked] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    setJob(null);
-    setRelated(null);
-    setRelatedError(false);
+    setJobVerified(false);
     setError("");
-    api<Job>(`/jobs/${encodeURIComponent(id)}`, { signal: controller.signal })
-      .then(async (data) => {
+    api<JobWithRelated>(jobPath, { signal: controller.signal })
+      .then(data => {
         setJob(data);
-        void api<Page<Job>>(`/jobs?category=${encodeURIComponent(data.category)}&pageSize=4`, { signal: controller.signal })
-          .then(result => { if (!controller.signal.aborted) setRelated(result.items.filter(item => item.id !== id).slice(0, 3)); })
-          .catch(() => { if (!controller.signal.aborted) { setRelated([]); setRelatedError(true); } });
+        setJobVerified(true);
       })
-      .catch((reason) => {
-        if (reason.name !== "AbortError") setError(reason.message);
+      .catch(reason => {
+        if (reason.name === "AbortError") return;
+        if (reason instanceof ApiError && reason.status === 404) setJob(null);
+        setError(reason.message);
       });
     return () => controller.abort();
-  }, [id]);
+  }, [jobPath]);
   useEffect(() => {
     setSaved(false);
     if (user?.role !== "candidate") return;
@@ -104,6 +105,7 @@ export function JobDetail({ id }: { id: string }) {
       setSaving(false);
     }
   }
+  const checkingJob = !jobVerified || !appliedChecked;
   return (
     <main className="detail-page">
       <div className="detail-wrap">
@@ -148,10 +150,10 @@ export function JobDetail({ id }: { id: string }) {
                       ) : (
                         <button
                           className="primary"
-                          disabled={!job.isOpen || !appliedChecked}
+                          disabled={!job.isOpen || checkingJob}
                           onClick={() => setOpen(true)}
                         >
-                          {appliedChecked ? "Ứng tuyển ngay" : "Đang kiểm tra…"}
+                          {checkingJob && !error ? "Đang kiểm tra…" : "Ứng tuyển ngay"}
                         </button>
                       )}
                       <button
@@ -222,11 +224,8 @@ export function JobDetail({ id }: { id: string }) {
               <section className="detail-card">
                 <h2>Việc làm liên quan</h2>
                 <div className="related-list">
-                  {!related && <div className="section-loading" role="status">Đang tải việc làm liên quan…</div>}
-                  {related?.map((item) => (
-                    <JobCard key={item.id} job={item} />
-                  ))}
-                  {related && !related.length && <p>{relatedError ? "Không tải được việc làm liên quan." : "Chưa có việc làm liên quan."}</p>}
+                  {related.map(item => <JobCard key={item.id} job={item} />)}
+                  {related.length === 0 && <p>Chưa có việc làm liên quan.</p>}
                 </div>
               </section>
             </aside>

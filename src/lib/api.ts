@@ -87,6 +87,10 @@ async function responseFor(path: string, init: RequestInit = {}) {
   return response;
 }
 
+export function cachedPublicJob<T>(path: string): T | undefined {
+  if (isPublicJobRead(path)) return publicJobs.peek<T>(path, 60_000);
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (isPublicJobRead(path, init.method)) {
     return publicJobs.get(path, async () => (await responseFor(path, { ...init, signal: undefined })).json(), init.signal);

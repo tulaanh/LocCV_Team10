@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "../lib/api";
+import { api, cachedPublicJob } from "../lib/api";
 import { categories, locations } from "../lib/format";
 import { ErrorNotice, JobCard, Loading, Pager } from "../components/Common";
 import type { Job, Page } from "../types";
@@ -22,8 +22,15 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     location: "Tất cả địa điểm",
     category: "Tất cả",
   });
-  const [page, setPage] = useState(1),
-    [data, setData] = useState<Page<Job> | null>(null);
+  const [page, setPage] = useState(1);
+  // The default query matches the homepage preload in index.html.
+  const params = new URLSearchParams({ pageSize: "9" });
+  if (filters.q) params.set("q", filters.q);
+  if (filters.location !== "Tất cả địa điểm") params.set("location", filters.location);
+  if (filters.category !== "Tất cả") params.set("category", filters.category);
+  if (page > 1) params.set("page", String(page));
+  const path = `${saved ? "/me/saved-jobs" : "/jobs"}?${params}`;
+  const [data, setData] = useState<Page<Job> | null>(() => cachedPublicJob<Page<Job>>(path) ?? null);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const [resultQuery, setResultQuery] = useState("");
@@ -31,12 +38,12 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    const params = new URLSearchParams({
-      ...filters,
-      page: String(page),
-      pageSize: "9",
-    });
-    api<Page<Job>>(`${saved ? "/me/saved-jobs" : "/jobs"}?${params}`, {
+    const cached = cachedPublicJob<Page<Job>>(path);
+    if (cached) {
+      setData(cached);
+      setResultQuery(filters.q);
+    }
+    api<Page<Job>>(path, {
       signal: controller.signal,
     })
       .then(value => { setData(value); setResultQuery(filters.q); })
@@ -47,7 +54,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [filters, page, saved]);
+  }, [filters, path]);
   function search(event: FormEvent) {
     event.preventDefault();
     setPage(1);

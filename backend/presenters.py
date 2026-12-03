@@ -24,18 +24,25 @@ def company_data(company):
             **{key: details.get(key, "") for key in ("industry", "size", "website", "address", "contactEmail", "contactPhone")}}
 
 
+def job_card_data(job, company):
+    return {
+        "id": job.id, "title": job.title, "company": company.name,
+        "category": job.category, "location": job.location, "salary": job.salary,
+        "mark": "".join(word[0] for word in company.name.split()[:2]).upper(),
+        "color": "#e6f6ef", "skills": job.skills, "isOpen": job.is_open,
+    }
+
+
 def job_data(job, db, company=None):
     company = company or db.get(Company, job.company_id)
     criteria, criteria_source = derive_criteria(job)
     return {
-        "id": job.id, "title": job.title, "company": company.name,
-        "companyInfo": company.info, "category": job.category, "location": job.location,
-        "companyProfile": company_data(company),
-        "salary": job.salary, "mark": "".join(word[0] for word in company.name.split()[:2]).upper(),
-        "color": "#e6f6ef", "description": job.description, "requirements": job.requirements,
-        "benefits": job.benefits, "skills": job.skills, "experience": job.experience,
+        **job_card_data(job, company),
+        "companyInfo": company.info, "companyProfile": company_data(company),
+        "description": job.description, "requirements": job.requirements,
+        "benefits": job.benefits, "experience": job.experience,
         "workingHours": job.working_hours, "weights": job.weights, "revision": job.revision,
-        "isOpen": job.is_open, "createdAt": timestamp(job.created_at),
+        "createdAt": timestamp(job.created_at),
         "rubric": job.rubric, "rubricConfirmed": job.rubric_confirmed,
         "criteria": criteria, "criteriaSource": criteria_source,
     }
@@ -100,10 +107,24 @@ def paginate(db, statement, convert, page=1, page_size=20, batch_convert=None):
 
 
 def paginate_jobs(db, statement, page=1, page_size=20):
-    def convert(rows):
-        companies = {row.id: row for row in db.scalars(select(Company).where(Company.id.in_({job.company_id for job in rows}))).all()} if rows else {}
-        return [job_data(row, db, companies[row.company_id]) for row in rows]
-    return paginate(db, statement, None, page, page_size, batch_convert=convert)
+    statement = statement.join(Company)
+    count = select(func.count()).select_from(statement.order_by(None).subquery())
+    rows = db.execute(
+        statement.add_columns(Company, count.scalar_subquery())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    if rows:
+        total = rows[0][2]
+    else:
+        # An out-of-range page has no row carrying the count.
+        total = db.scalar(count) if page > 1 else 0
+    return {
+        "items": [job_data(job, db, company) for job, company, _ in rows],
+        "total": total,
+        "page": page,
+        "pageSize": page_size,
+    }
 
 
 def paginate_applications(db, statement, settings, page=1, page_size=20):

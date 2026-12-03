@@ -163,6 +163,35 @@ test('switching back to a job shows cached data while refreshing', async ({page}
   await expect(page.getByText('Đang cập nhật hồ sơ đã tải…')).toHaveCount(0);
 });
 
+test('returning to the recruiter tab shows the selected job while rechecking access', async ({page}) => {
+  await login(page, 'recruiter');
+  await page.goto('/#/recruiter');
+  const reactJob = page.locator('.job-selector').getByRole('button', {name: /Lập trình viên Frontend React/});
+  await reactJob.click();
+  await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  await expect(page.getByLabel('Tổng quan vị trí tuyển dụng')).not.toHaveAttribute('aria-busy', 'true');
+  await page.getByRole('link', {name: 'Về AI', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'AI trích bằng chứng. Quyết định thuộc về HR.'})).toBeVisible();
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/me/recruiter-overview?**', async route => {
+    await gate;
+    await route.fulfill({status: 403, json: {detail: 'Không còn quyền xem doanh nghiệp'}});
+  });
+  try {
+    const refreshing = page.waitForRequest(request => request.url().includes('/api/me/recruiter-overview?'));
+    await page.getByRole('link', {name: 'Quản lý tuyển dụng', exact: true}).click();
+    await refreshing;
+    await expect(page.locator('.selector-item.selected')).toContainText('Lập trình viên Frontend React');
+    await expect(page.getByText('Chưa có hồ sơ. Bạn có thể nhập CV hoặc chia sẻ tin tuyển dụng.')).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert').filter({hasText: 'Không còn quyền xem doanh nghiệp'})).toBeVisible();
+  await expect(page.locator('.recruiter-layout')).toHaveCount(0);
+});
+
 test('applications appear without waiting for slow analysis results', async ({page}) => {
   await login(page, 'recruiter');
   let release!: () => void;
@@ -514,9 +543,10 @@ test('mobile search remains usable and login is required for private pages', asy
   await expect(page.getByRole('button', {name: 'Đăng nhập', exact: true})).toBeVisible();
 });
 
-test('a failed search hides old results and can be retried', async ({page}) => {
+test('a failed search labels previous results and can be retried', async ({page}) => {
   await page.goto('/');
   await expect(page.locator('.discovery-card').first()).toBeVisible();
+  const previousCount = await page.locator('.discovery-card').count();
   let failed = false;
   await page.route('**/api/jobs?**', async route => {
     if (!failed) {
@@ -527,8 +557,11 @@ test('a failed search hides old results and can be retried', async ({page}) => {
   await page.getByRole('textbox', {name: 'Tìm kiếm việc làm'}).fill('React');
   await page.getByRole('button', {name: 'Tìm kiếm ↗'}).click();
   await expect(page.getByRole('alert')).toContainText('Tìm kiếm đang gián đoạn.');
-  await expect(page.locator('.discovery-card')).toHaveCount(0);
+  await expect(page.getByText('Đang hiển thị kết quả trước đó.', {exact: true})).toBeVisible();
+  await expect(page.locator('.discovery-card')).toHaveCount(previousCount);
+  await expect(page.locator('.results-line')).not.toContainText('cho “React”');
   await page.getByRole('button', {name: 'Thử tải lại việc làm'}).click();
+  await expect(page.locator('.results-line')).toContainText('cho “React”');
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React', exact: true})).toBeVisible();
 });
 
@@ -727,6 +760,7 @@ test('public jobs load without waiting for auth configuration and reuse public r
   try {
     await expect(page.locator('.discovery-card').first()).toBeVisible();
     const first = jobReads;
+    expect(first).toBe(1);
     await page.goto('/#/ai-guide');
     await page.getByRole('link', {name: 'Việc làm', exact: true}).click();
     await expect(page.locator('.discovery-card').first()).toBeVisible();
@@ -755,8 +789,8 @@ test('candidate can submit a saved CV without uploading or extracting it again',
 
 test('rubric details are collapsed on the public JD but remain available', async ({page}) => {
   await page.goto('/#/jobs/frontend-react');
-  await page.route('**/api/jobs/rubric-disclosure-fixture', async route => {
-    const base = await page.request.get('/api/jobs/frontend-react');
+  await page.route('**/api/jobs/rubric-disclosure-fixture?includeRelated=true', async route => {
+    const base = await page.request.get('/api/jobs/frontend-react?includeRelated=true');
     await route.fulfill({json: {...await base.json(), id: 'rubric-disclosure-fixture', rubric: [{id: 'r1', text: 'Thực hành React', weight: 100, importance: 'required', category: 'skills', full: 'Có ứng dụng React cụ thể.', partial: 'Chỉ đề cập kiến thức React.'}]}});
   });
   await page.goto('/#/jobs/rubric-disclosure-fixture');

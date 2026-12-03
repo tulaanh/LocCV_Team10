@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { NotificationBell } from "./NotificationBell";
 import { useAuth } from "../auth";
-import type { Job, Page } from "../types";
+import type { JobCardData, Page } from "../types";
 
 export function Logo() {
   return (
@@ -108,7 +108,7 @@ export function Pager({
     </nav>
   );
 }
-export function JobCard({ job }: { job: Job }) {
+export function JobCard({ job }: { job: JobCardData }) {
   return (
     <a className="job-card" href={`#/jobs/${job.id}`}>
       <div className="job-top">

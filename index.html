@@ -1,1 +1,24 @@
-<!doctype html><html lang="vi"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#087b50"/><title>LOCCV | Tìm công việc phù hợp</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#087b50" />
+    <title>LOCCV | Tìm công việc phù hợp</title>
+    <script>
+      // Start fetching the first page while the homepage scripts download.
+      if (["", "#", "#/"].includes(window.location.hash)) {
+        const preload = document.createElement("link");
+        preload.rel = "preload";
+        preload.as = "fetch";
+        preload.crossOrigin = "anonymous";
+        preload.href = "/api/jobs?pageSize=9";
+        document.head.append(preload);
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

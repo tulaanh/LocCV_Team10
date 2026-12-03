@@ -1,22 +1,25 @@
-import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthProvider, useAuth } from "./auth";
 import { Header, ErrorNotice, Loading, Logo } from "./components/Common";
 import { JobDetail } from "./JobDetail";
-import { HistoryPage, ProfilePage } from "./pages/AccountPages";
-import { AuthPage } from "./pages/AuthPage";
 import { JobsPage } from "./pages/JobsPage";
+import { RecruiterCache } from "./lib/recruiterCache";
 import "./style.css";
 import "./workspace.css";
 import "./discovery.css";
 import "./refinement.css";
 
+const AuthPage = lazy(() => import("./pages/AuthPage").then(module => ({ default: module.AuthPage })));
+const HistoryPage = lazy(() => import("./pages/AccountPages").then(module => ({ default: module.HistoryPage })));
+const ProfilePage = lazy(() => import("./pages/AccountPages").then(module => ({ default: module.ProfilePage })));
 const RecruiterPage = lazy(() => import("./pages/RecruiterPage").then(module => ({ default: module.RecruiterPage })));
 const AIGuidePage = lazy(() => import("./pages/AIGuidePage").then(module => ({ default: module.AIGuidePage })));
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
   const { user, loading, error, aiService } = useAuth();
+  const recruiterCache = useMemo(() => new RecruiterCache(), [user?.id, user?.role]);
   useEffect(() => {
     const changed = () => {
       setHash(window.location.hash || "#/");
@@ -43,11 +46,11 @@ function App() {
     try { content = <JobDetail key={path} id={decodeURIComponent(path.slice(6))} />; }
     catch { content = <main className="workspace container"><div className="empty" role="alert"><h1>Liên kết không hợp lệ</h1><p>Địa chỉ tin tuyển dụng bị sai định dạng.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>; }
   }
-  else if (path === "/profile") content = <ProfilePage />;
+  else if (path === "/profile") content = <ProfilePage onCompanyChange={() => recruiterCache.clear()} />;
   else if (path === "/recruiter" || focusedRecruiter)
     content =
       user?.role === "recruiter" ? (
-        <RecruiterPage key={user.id} focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
+        <RecruiterPage key={user.id} cache={recruiterCache} focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
       ) : (
         <div className="empty">Chức năng dành cho nhà tuyển dụng.</div>
       );

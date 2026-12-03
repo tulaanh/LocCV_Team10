@@ -36,15 +36,51 @@ def test_lists_use_bounded_queries_and_do_not_load_cv_text(client, app, job, cv,
         result = client.get("/api/jobs?pageSize=20")
         assert result.status_code == 200 and len(result.json()["items"]) == 20
         assert result.headers.get("content-encoding") == "gzip"
-        assert len(queries) <= 3
+        assert len(queries) == 1
+        outside_page = client.get("/api/jobs?page=3&pageSize=20")
+        assert outside_page.json() == {"items": [], "total": 21, "page": 3, "pageSize": 20}
         queries.clear()
         result = client.get(f"/api/jobs/{job['id']}/applications?pageSize=20", headers=headers("recruiter"))
         assert result.status_code == 200 and len(result.json()["items"]) == 20
         assert all(row["analysis"]["recommendation"] == "interview" for row in result.json()["items"])
         assert len(queries) <= 9
         assert not any("cvs.text" in query for query in queries)
+        queries.clear()
+        report = client.get(f"/api/jobs/{job['id']}/insights", headers=headers("recruiter")).json()
+        assert report["total"] == report["manualOnly"] == 20
+        assert report["completed"] == 40 and report["recommendations"]["interview"] == 20
+        assert len(queries) == 4
     finally:
         event.remove(app.state.engine, "before_cursor_execute", track)
+
+
+def test_job_detail_loads_related_jobs_in_one_query(client, app, job, job_body):
+    owner = headers("recruiter")
+    other = headers("other-recruiter")
+    same_company = client.post("/api/jobs", headers=owner, json={**job_body, "category": "Marketing"}).json()
+    closed = client.post("/api/jobs", headers=owner, json=job_body).json()
+    assert client.post(f"/api/jobs/{closed['id']}/close", headers=owner).is_success
+    assert client.put("/api/me/company", headers=other, json={"name": "Another company"}).is_success
+    same_category = client.post("/api/jobs", headers=other, json=job_body).json()
+
+    queries = []
+    def track(conn, cursor, statement, parameters, context, many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append(statement)
+
+    endpoint = f"/api/jobs/{job['id']}"
+    event.listen(app.state.engine, "before_cursor_execute", track)
+    try:
+        response = client.get(endpoint + "?includeRelated=true")
+        assert len(queries) == 1
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", track)
+    assert response.status_code == 200 and response.json()["id"] == job["id"]
+    related = response.json()["relatedJobs"]
+    assert [item["id"] for item in related] == [same_company["id"], same_category["id"]]
+    assert all("description" not in item and "criteria" not in item for item in related)
+    assert "relatedJobs" not in client.get(endpoint).json()
+    assert client.get("/api/jobs/missing?includeRelated=true").status_code == 404
 
 
 def test_overview_keeps_role_and_ownership_checks(client, job):

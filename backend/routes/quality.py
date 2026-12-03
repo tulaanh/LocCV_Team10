@@ -59,24 +59,38 @@ def save_review(analysis_id: str, body: ReviewInput, user=Depends(recruiter), db
 @router.get("/jobs/{job_id}/insights")
 def insights(job_id: str, request: Request, user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
-    counts = dict(db.execute(select(Application.status, func.count()).where(
-        Application.job_id == job_id).group_by(Application.status)).all())
+    applications = db.execute(
+        select(Application.status, func.count(), func.count().filter(Application.ai_consent.is_(False)))
+        .where(Application.job_id == job_id)
+        .group_by(Application.status)
+    ).all()
+    counts = {status: count for status, count, _ in applications}
     statuses = {key: counts.get(key, 0) for key in ("received", "reviewing", "shortlisted", "hired", "rejected")}
-    manual = db.scalar(select(func.count()).select_from(Application).where(
-        Application.job_id == job_id, Application.ai_consent.is_(False)))
+    manual = sum(manual_count for _, _, manual_count in applications)
     current = [Analysis.job_id == job_id, Analysis.revision == job.revision,
                Analysis.model == request.app.state.settings.analysis_model,
                Analysis.prompt_version == PROMPT_VERSION, Analysis.status == "completed"]
-    completed = db.scalar(select(func.count()).select_from(Analysis).where(*current))
-    rec_grouped = dict(db.execute(select(Analysis.recommendation, func.count()).where(*current).group_by(Analysis.recommendation)).all())
+    analyses = db.execute(
+        select(
+            Analysis.recommendation,
+            func.count().label("completed"),
+            func.count(AnalysisReview.analysis_id).label("reviewed"),
+            func.count().filter(AnalysisReview.verdict == "agree").label("agreed"),
+            func.count().filter(AnalysisReview.verdict == "disagree").label("disagreements"),
+            func.count().filter(AnalysisReview.verdict == "uncertain").label("uncertain"),
+        )
+        .outerjoin(AnalysisReview, Analysis.id == AnalysisReview.analysis_id)
+        .where(*current)
+        .group_by(Analysis.recommendation)
+    ).all()
+    rec_grouped = {row.recommendation: row.completed for row in analyses}
     recommendations = {rec: rec_grouped.get(rec, 0) for rec in RECOMMENDATIONS}
-    rows = db.execute(select(Analysis.recommendation, AnalysisReview.human_recommendation, AnalysisReview.verdict)
-                      .join(AnalysisReview, Analysis.id == AnalysisReview.analysis_id).where(*current)).all()
-    agreed = sum(verdict == "agree" for _, _, verdict in rows)
-    disagreements = sum(verdict == "disagree" for _, _, verdict in rows)
-    uncertain = sum(verdict == "uncertain" for _, _, verdict in rows)
+    agreed = sum(row.agreed for row in analyses)
+    disagreements = sum(row.disagreements for row in analyses)
+    uncertain = sum(row.uncertain for row in analyses)
     decided = agreed + disagreements
     return {"total": sum(statuses.values()), "statuses": statuses, "manualOnly": manual,
-            "completed": completed, "recommendations": recommendations,
-            "reviewed": len(rows), "agreed": agreed, "disagreements": disagreements, "uncertain": uncertain,
+            "completed": sum(rec_grouped.values()), "recommendations": recommendations,
+            "reviewed": sum(row.reviewed for row in analyses),
+            "agreed": agreed, "disagreements": disagreements, "uncertain": uncertain,
             "agreementRate": round(agreed * 100 / decided, 1) if decided else None}

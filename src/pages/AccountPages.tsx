@@ -208,7 +208,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
   );
 }
 
-export function ProfilePage() {
+export function ProfilePage({ onCompanyChange }: { onCompanyChange: () => void }) {
   const { user, refresh } = useAuth();
   const candidate = user?.role === "candidate";
   const [draft, setDraft] = useState({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
@@ -276,6 +276,6 @@ export function ProfilePage() {
       {companyLoaded && (company ? <><h3>{company.name}</h3><p className="company-description">{company.info || "Bổ sung giới thiệu để ứng viên hiểu về doanh nghiệp."}</p><dl className="company-facts">{company.industry && <div><dt>Lĩnh vực</dt><dd>{company.industry}</dd></div>}{company.size && <div><dt>Quy mô</dt><dd>{company.size} nhân sự</dd></div>}{company.location && <div><dt>Địa điểm</dt><dd>{company.location}</dd></div>}{company.website && <div><dt>Website</dt><dd><a href={company.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}</dl></> : <p className="muted">Tạo hồ sơ doanh nghiệp để bắt đầu đăng tin. CV ứng viên được quản lý theo từng tin trong không gian tuyển dụng.</p>)}
     </section>}
     </div></div>
-    {editingCompany && <Modal title="Thông tin doanh nghiệp" onClose={() => setEditingCompany(false)}><CompanyEditor initial={company} onDone={value => { setCompany(value); setCompanyLoaded(true); setEditingCompany(false); setMessage("Đã cập nhật thông tin doanh nghiệp."); }} /></Modal>}
+    {editingCompany && <Modal title="Thông tin doanh nghiệp" onClose={() => setEditingCompany(false)}><CompanyEditor initial={company} onDone={value => { onCompanyChange(); setCompany(value); setCompanyLoaded(true); setEditingCompany(false); setMessage("Đã cập nhật thông tin doanh nghiệp."); }} /></Modal>}
   </main>;
 }

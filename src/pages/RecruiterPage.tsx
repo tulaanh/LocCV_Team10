@@ -9,8 +9,8 @@ import { ChoiceSelect } from "../components/Choices";
 import { CompanyEditor } from "../components/CompanyEditor";
 import { FilePicker } from "../components/FilePicker";
 import {useAuth} from "../auth";
-import { api, downloadCSV, downloadCV, json } from "../lib/api";
-import { RecruiterCache } from "../lib/recruiterCache";
+import { api, ApiError, downloadCSV, downloadCV, json } from "../lib/api";
+import type { RecruiterCache } from "../lib/recruiterCache";
 import {
   analysisStatuses,
   categories,
@@ -56,40 +56,60 @@ type JobEditor =
   | { kind: "create"; mode: PostingMode }
   | { kind: "edit"; job: Job };
 
-export function RecruiterPage({ focusedJobId, focusedApplicationId }: { focusedJobId?: string; focusedApplicationId?: string }) {
-  const cache = useRef(new RecruiterCache()).current;
-  const [company, setCompany] = useState<Company | null>(null),
-    [jobs, setJobs] = useState<Page<Job> | null>(null);
-  const [page, setPage] = useState(1),
-    [version, setVersion] = useState(0),
-    [selected, setSelected] = useState<Job | null>(null);
+type RecruiterOverview = { company: Company | null; jobs: Page<Job> };
+type RecruiterSelection = { page: number; jobId: string };
+const selectionKey = "recruiter-selection";
+
+export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
+  cache: RecruiterCache;
+  focusedJobId?: string;
+  focusedApplicationId?: string;
+}) {
+  const remembered = focusedJobId ? null : cache.get<RecruiterSelection>(selectionKey);
+  const [page, setPage] = useState(remembered?.page ?? 1), [version, setVersion] = useState(0);
+  const overviewPath = `/me/recruiter-overview?page=${page}`;
+  const [overview, setOverview] = useState<RecruiterOverview | null>(
+    () => focusedJobId ? null : cache.get<RecruiterOverview>(overviewPath),
+  );
+  const company = overview?.company ?? null;
+  const jobs = overview?.jobs ?? null;
+  const [selected, setSelected] = useState<Job | null>(
+    () => jobs?.items.find(job => job.id === remembered?.jobId) ?? jobs?.items[0] ?? null,
+  );
   const [error, setError] = useState(""),
     [editing, setEditing] = useState<JobEditor | null>(null),
     [showCompany, setShowCompany] = useState(false);
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    const request = { signal: controller.signal };
+    const generation = cache.currentGeneration();
     setError("");
-    api<{ company: Company | null; jobs: Page<Job> }>(`/me/recruiter-overview?page=${page}`)
-      .then(async ({ company: nextCompany, jobs: nextJobs }) => {
-        const focused = focusedJobId ? await api<Job>(`/me/jobs/${encodeURIComponent(focusedJobId)}`) : null;
-        if (alive) {
-          setCompany(nextCompany);
-          setJobs(nextJobs);
-          setSelected(
-            (old) =>
-              focused || nextJobs.items.find((item) => item.id === old?.id) ||
-              nextJobs.items[0] ||
-              null,
-          );
-        }
+    api<RecruiterOverview>(overviewPath, request)
+      .then(async (next) => {
+        const focused = focusedJobId
+          ? await api<Job>(`/me/jobs/${encodeURIComponent(focusedJobId)}`, request)
+          : null;
+        if (controller.signal.aborted) return;
+        cache.set(overviewPath, next, generation);
+        setOverview(next);
+        setSelected(old => focused ?? next.jobs.items.find(item => item.id === old?.id) ?? next.jobs.items[0] ?? null);
       })
-      .catch((reason) => {
-        if (alive) setError(reason.message);
+      .catch(reason => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) {
+          cache.clear();
+          setOverview(null);
+          setSelected(null);
+        }
+        setError(reason.message);
       });
-    return () => {
-      alive = false;
-    };
-  }, [version, page, focusedJobId]);
+    return () => controller.abort();
+  }, [cache, focusedJobId, overviewPath, version]);
+  useEffect(() => {
+    if (!focusedJobId && selected && jobs?.page === page) {
+      cache.set(selectionKey, { page, jobId: selected.id }, cache.currentGeneration());
+    }
+  }, [cache, focusedJobId, jobs, page, selected]);
   async function close(job: Job) {
     try {
       await api(`/jobs/${job.id}/close`, { method: "POST" });

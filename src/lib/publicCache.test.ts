@@ -12,6 +12,24 @@ test("deduplicates concurrent public reads and reuses a short-lived result", asy
   vi.setSystemTime(1101); await cache.get("/jobs", load); expect(load).toHaveBeenCalledTimes(2);
 });
 
+test("a recent snapshot remains available during a refresh and clears on writes", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  const cache = new PublicQueryCache(100);
+  await cache.get("/jobs", async () => "old");
+  vi.setSystemTime(1_101);
+  let finish!: (value: string) => void;
+  const refresh = cache.get("/jobs", () => new Promise<string>(resolve => { finish = resolve; }));
+  await Promise.resolve();
+  expect(cache.peek("/jobs", 300)).toBe("old");
+  expect(cache.peek("/jobs", 100)).toBeUndefined();
+  finish("fresh");
+  await refresh;
+  expect(cache.peek("/jobs", 300)).toBe("fresh");
+  cache.clear();
+  expect(cache.peek("/jobs", 300)).toBeUndefined();
+});
+
 test("aborting one subscriber does not cancel the other", async () => {
   const cache = new PublicQueryCache(), controller = new AbortController();
   let finish!: (value: string) => void;

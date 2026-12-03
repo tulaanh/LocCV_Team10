@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import load_only
 
 from ..ai import AnalysisFailure, error_code, ground_job_requirements, job_snapshot, reserve_ai_request
@@ -10,7 +10,7 @@ from ..auth import recruiter
 from ..criteria import CriteriaUnavailable, find_job_requirement_examples, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
 from ..models import Company, CriterionSuggestionIndex, Job
-from ..presenters import job_data, paginate, paginate_jobs, company_data
+from ..presenters import company_data, job_card_data, job_data, paginate_jobs
 from ..schemas import (
     CriterionSuggestionInput, CriterionSuggestionResult, JobDraft, JobDraftInput, JobInput,
     JobRequirementExamples, SkillSuggestionInput, SkillSuggestionResult,
@@ -28,8 +28,13 @@ def require_job(db, job_id):
 
 
 def owned_job(db, job_id, user):
-    job = require_job(db, job_id)
-    if db.get(Company, job.company_id).owner_id != user.id:
+    row = db.execute(
+        select(Job, Company.owner_id).join(Company).where(Job.id == job_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Không tìm thấy việc làm.")
+    job, owner_id = row
+    if owner_id != user.id:
         raise HTTPException(403, "Bạn không có quyền truy cập tin tuyển dụng này.")
     return job
 
@@ -37,7 +42,7 @@ def owned_job(db, job_id, user):
 @router.get("/jobs")
 def list_jobs(q: str = Query("", max_length=100), location: str = "Tất cả địa điểm", category: str = "Tất cả",
               page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), db=Depends(get_db)):
-    statement = select(Job).join(Company).where(Job.is_open.is_(True))
+    statement = select(Job).where(Job.is_open.is_(True))
     if q.strip():
         keyword = q.strip().casefold().replace('/', '//').replace('%', '/%').replace('_', '/_')
         pattern = f"%{keyword}%"
@@ -51,14 +56,14 @@ def list_jobs(q: str = Query("", max_length=100), location: str = "Tất cả đ
 
 @router.get("/me/jobs")
 def my_jobs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
-    statement = select(Job).join(Company).where(Company.owner_id == user.id).order_by(Job.created_at.desc())
+    statement = select(Job).where(Company.owner_id == user.id).order_by(Job.created_at.desc())
     return paginate_jobs(db, statement, page, pageSize)
 
 
 @router.get("/me/recruiter-overview")
 def recruiter_overview(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(recruiter), db=Depends(get_db)):
     company = db.scalar(select(Company).where(Company.owner_id == user.id))
-    statement = select(Job).join(Company).where(Company.owner_id == user.id).order_by(Job.created_at.desc(), Job.id)
+    statement = select(Job).where(Company.owner_id == user.id).order_by(Job.created_at.desc(), Job.id)
     return {"company": company_data(company) if company else None, "jobs": paginate_jobs(db, statement, page, pageSize)}
 
 
@@ -88,8 +93,26 @@ def skill_suggestions(body: SkillSuggestionInput, request: Request, db=Depends(g
 
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: str, db=Depends(get_db)):
-    return job_data(require_job(db, job_id), db)
+def get_job(job_id: str, includeRelated: bool = False, db=Depends(get_db)):
+    if not includeRelated:
+        return job_data(require_job(db, job_id), db)
+
+    target = select(Job.id, Job.company_id, Job.category).where(Job.id == job_id).subquery()
+    is_target = Job.id == target.c.id
+    same_company = Job.company_id == target.c.company_id
+    nearby_open_job = and_(Job.is_open.is_(True), or_(same_company, Job.category == target.c.category))
+    rows = db.execute(
+        select(Job, Company).join(Company).join(target, or_(is_target, nearby_open_job))
+        .order_by(is_target.desc(), same_company.desc(), Job.created_at.desc(), Job.id)
+        .limit(4)
+    ).all()
+    if not rows:
+        raise HTTPException(404, "Không tìm thấy việc làm.")
+    job, company = rows[0]
+    return {
+        **job_data(job, db, company),
+        "relatedJobs": [job_card_data(related, employer) for related, employer in rows[1:]],
+    }
 
 
 def load_requirement_examples(body: JobDraftInput, request: Request) -> JobRequirementExamples:

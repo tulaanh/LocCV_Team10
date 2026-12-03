@@ -1,8 +1,9 @@
 """LOCCV application factory. No demo auth or AI fallback in production."""
 import asyncio
-import httpx
+import re
 from contextlib import asynccontextmanager, suppress
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,6 +17,9 @@ from .database import make_database
 from .files import SupabaseStorage
 from .middleware import BodyLimitMiddleware
 from .routes import applications, cvs, jobs, profiles, quality
+
+
+VERSIONED_ASSET = re.compile(r"/assets/[^/]+-[A-Za-z0-9_-]{8}\.(?:css|js)")
 
 
 def create_app(settings=None):
@@ -63,8 +67,11 @@ def create_app(settings=None):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        if request.url.path.startswith("/api"):
+        path = request.url.path
+        if path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
+        elif response.status_code in (200, 304) and VERSIONED_ASSET.fullmatch(path):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
     @app.get("/api/config")
@@ -97,7 +104,7 @@ def create_app(settings=None):
     def index():
         if not (dist / "index.html").exists():
             return JSONResponse({"detail": "Chạy npm run build hoặc dùng Vite cho môi trường phát triển."}, status_code=503)
-        return FileResponse(dist / "index.html")
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

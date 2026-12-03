@@ -115,6 +115,9 @@ export type Job = {
   isOpen: boolean;
   createdAt: string;
 };
+export type JobCardData = Pick<Job,
+  "id" | "title" | "company" | "category" | "location" | "salary" | "mark" | "color" | "skills" | "isOpen"
+>;
 export type JobInput = Omit<
   Job,
   "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt" | "weights" | "criteria" | "criteriaSource"
