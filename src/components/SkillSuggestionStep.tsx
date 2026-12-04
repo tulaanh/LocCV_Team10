@@ -12,6 +12,7 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
   onDescriptionChange: (value: string) => void;
   onContinue: (skills: SkillSuggestion[], draft?: JobDraft) => void;
 }) {
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [result, setResult] = useState<SkillSuggestionResult>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -24,12 +25,19 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
   const request = useRef<AbortController | null>(null);
   const exampleRequest = useRef<AbortController | null>(null);
   const headingId = useId();
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const descriptionInput = useRef<HTMLTextAreaElement>(null);
   const descriptionLines = lines(description);
 
   useEffect(() => () => {
     request.current?.abort();
     exampleRequest.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (showSuggestions) stepHeading.current?.focus();
+    else descriptionInput.current?.focus();
+  }, [showSuggestions]);
 
   function clearExamples() {
     exampleRequest.current?.abort();
@@ -38,19 +46,21 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
     setExampleError("");
   }
 
-  function updateDescription(value: string) {
+  function backToDescription() {
     request.current?.abort();
     clearExamples();
     setLoading(false);
-    setResult(undefined);
-    setSelected(new Set());
-    setError("");
-    setGenerationError("");
-    onDescriptionChange(value);
+    setShowSuggestions(false);
   }
 
-  async function search(event: FormEvent) {
+  function continueToSuggestions(event: FormEvent) {
     event.preventDefault();
+    if (!descriptionLines.length) return;
+    setShowSuggestions(true);
+    void search();
+  }
+
+  async function search() {
     if (loading || generating || !descriptionLines.length) return;
     const controller = new AbortController();
     request.current?.abort();
@@ -84,16 +94,15 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
     });
   }
 
+  const hasSuggestions = !!result?.semantic.length;
   const lists = [
     {
       key: "semantic",
       title: "Kỹ năng sát mô tả nhất",
-      empty: "Chưa có dữ liệu kỹ năng để so sánh.",
     },
     {
       key: "popular",
       title: "Kỹ năng phổ biến trong JD tương tự",
-      empty: result?.similarJobs ? "Các JD tương tự chưa có kỹ năng để hiển thị." : "Chưa tìm thấy JD đủ liên quan đến chủ đề này.",
     },
   ] as const;
 
@@ -132,7 +141,7 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
 
   async function generateDraft() {
     const skills = selectedSkills();
-    if (loading || generating || loadingExamples || !skills.length) return;
+    if (loading || generating || loadingExamples || !descriptionLines.length) return;
     const controller = new AbortController();
     request.current = controller;
     setGenerating(true);
@@ -150,29 +159,43 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
     }
   }
 
+  if (!showSuggestions) {
+    return (
+      <form className="stack-form" onSubmit={continueToSuggestions}>
+        <label>
+          Mô tả công việc (mỗi dòng một mục)
+          <textarea ref={descriptionInput} required rows={6} value={description} onChange={(event) => onDescriptionChange(event.target.value)} />
+        </label>
+        <button type="submit" className="primary" disabled={!descriptionLines.length}>Tiếp tục</button>
+      </form>
+    );
+  }
+
   return (
-    <form className="stack-form" onSubmit={search}>
-      <label>
-        Mô tả công việc (mỗi dòng một mục)
-        <textarea required rows={6} value={description} disabled={generating} onChange={(event) => updateDescription(event.target.value)} />
-      </label>
-      <button className="primary" type="submit" disabled={loading || generating || !descriptionLines.length}>Xem gợi ý</button>
+    <section className="stack-form" aria-labelledby={`${headingId}-step`}>
+      <div className="button-row">
+        <button type="button" className="secondary" disabled={generating} onClick={backToDescription}>Quay lại</button>
+        <h3 id={`${headingId}-step`} ref={stepHeading} tabIndex={-1}>Chọn kỹ năng</h3>
+      </div>
       {loading && <p role="status">Đang tìm kỹ năng phù hợp…</p>}
       <ErrorNotice message={error} />
-      {result && (
+      {result && !hasSuggestions && (
+        <p role="status">Chưa có dữ liệu kỹ năng để so sánh. Bạn có thể tiếp tục tạo JD hoặc điền thủ công.</p>
+      )}
+      {result && hasSuggestions && (
         <div className="skill-suggestion-grid">
-          {lists.map(({ key, title, empty }) => (
+          {lists.map(({ key, title }) => (
             <section className="skill-suggestion-list" key={key} aria-labelledby={`${headingId}-${key}`}>
               <h3 id={`${headingId}-${key}`}>{title}</h3>
               {key === "semantic" && (
-                <p className="muted">Xếp theo độ tương đồng với mô tả công việc.</p>
+                <p className="muted">Ưu tiên kỹ năng có trong mô tả, sau đó xếp theo độ tương đồng.</p>
               )}
               {key === "popular" && result.similarJobs > 0 && (
                 <p className="muted">{result.similarJobs} JD liên quan</p>
               )}
               {result[key].length ? (
                 <ul>
-                  {result[key].map(({ criterion, skillName, similarity, totalJobCount, similarJobCount }) => {
+                  {result[key].map(({ criterion, skillName, similarity, totalJobCount, similarJobCount, mentionedInDescription }) => {
                     const checked = selected.has(criterion.id);
                     return (
                       <li key={criterion.id}>
@@ -181,6 +204,7 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
                             disabled={generating || (!checked && selected.size >= MAX_SELECTED)} onChange={() => toggle(criterion.id)} />
                           <strong>{skillName}</strong>
                           <span className="skill-suggestion-metrics">
+                            {mentionedInDescription && <span>Có trong mô tả</span>}
                             {key === "popular" && <span className="skill-frequency">{similarJobCount} JD theo chủ đề</span>}
                             <span className="skill-similarity">Tương đồng {percent.format(similarity)}</span>
                             {key === "semantic" && <span>Tổng {totalJobCount} JD</span>}
@@ -190,25 +214,17 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
                     );
                   })}
                 </ul>
-              ) : <p role="status">{empty}</p>}
+              ) : <p role="status">{result.similarJobs ? "Các JD tương tự chưa có kỹ năng để hiển thị." : "Chưa tìm thấy JD đủ liên quan đến chủ đề này."}</p>}
             </section>
           ))}
         </div>
       )}
-      {(result || error) && (
+      {hasSuggestions && (
         <div className="button-row">
-          {result && (
-            <>
-              <button type="button" className="secondary" disabled={generating || loadingExamples || !selected.size} onClick={previewExamples}>
-                {loadingExamples ? "Đang tìm mẫu TopCV…" : "Xem mẫu yêu cầu từ TopCV"}
-              </button>
-              <button type="button" className="primary" disabled={generating || loadingExamples || !selected.size} onClick={generateDraft}>
-                {generating ? "Đang tạo JD…" : "Tạo JD bằng AI"}
-              </button>
-            </>
-          )}
-          <button type="button" className="secondary" disabled={generating} onClick={() => onContinue(selectedSkills())}>Tiếp tục</button>
-          {result && <span className="muted" role="status">Đã chọn {selected.size}/{MAX_SELECTED} kỹ năng</span>}
+          <button type="button" className="secondary" disabled={generating || loadingExamples || !selected.size} onClick={previewExamples}>
+            {loadingExamples ? "Đang tìm mẫu TopCV…" : "Xem mẫu yêu cầu từ TopCV"}
+          </button>
+          <span className="muted" role="status">Đã chọn {selected.size}/{MAX_SELECTED} kỹ năng</span>
         </div>
       )}
       {loadingExamples && <p role="status">Đang tìm mẫu TopCV…</p>}
@@ -231,7 +247,17 @@ export function SkillSuggestionStep({ description, onDescriptionChange, onContin
           </ul>
         </section>
       )}
+      {!loading && (
+        <div className="button-row">
+          <button type="button" className="primary" disabled={generating || loadingExamples} onClick={generateDraft}>
+            {generating ? "Đang tạo JD…" : "Tạo JD bằng AI"}
+          </button>
+          <button type="button" className="secondary" disabled={generating} onClick={() => onContinue(selectedSkills())}>Điền thủ công</button>
+          {error && <button type="button" className="secondary" disabled={generating} onClick={search}>Thử lại</button>}
+        </div>
+      )}
+      {generating && <p role="status">Đang tìm JD tham khảo và soạn bản nháp…</p>}
       <ErrorNotice message={generationError} />
-    </form>
+    </section>
   );
 }

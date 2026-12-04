@@ -2,11 +2,13 @@
 
 ## Gợi ý kỹ năng khi đăng tin
 
-Trong **Quản lý tuyển dụng**, bấm **+ Đăng tin** rồi chọn **Đăng tin có AI**. Nhập **Mô tả công việc** và bấm **Xem gợi ý** để thấy hai danh sách. Cột đầu xếp theo độ tương đồng. Cột sau xếp theo số JD có từng kỹ năng trong toàn bộ nhóm JD đủ liên quan đến chủ đề. Nhóm đó gồm các JD đạt ngưỡng `CRITERIA_TOPIC_MIN_SIMILARITY`, mặc định 0,55 với Jina v3.
+Trong **Quản lý tuyển dụng**, bấm **+ Đăng tin** rồi chọn **Đăng tin có AI**. Nhập **Mô tả công việc** rồi bấm **Tiếp tục** để tự tải hai danh sách kỹ năng. Cả hai cột ưu tiên kỹ năng xuất hiện trong mô tả, kể cả tên tương đương. Cột đầu dùng độ tương đồng, cột sau dùng số JD chứa kỹ năng để xếp thứ tự trong từng nhóm. Các tên vai trò chung trong nguồn kỹ năng được lọc khỏi danh sách. Nhóm đó gồm các JD đạt ngưỡng `CRITERIA_TOPIC_MIN_SIMILARITY`, mặc định 0,55 với Jina v3.
 
 Chọn các kỹ năng phù hợp rồi bấm **Xem mẫu yêu cầu từ TopCV** để xem đoạn yêu cầu, tiêu đề và mã JD tham khảo cho từng kỹ năng. Hệ thống ưu tiên các JD liên quan đã gắn kỹ năng đó và tìm câu có tên kỹ năng hoặc tên tương đương. Kỹ năng thiếu mẫu được đánh dấu riêng và vẫn giữ trong phiếu.
 
-Bấm **Tạo JD bằng AI** để soạn tên vị trí, mô tả công việc và yêu cầu ứng viên. Mô hình dùng câu mẫu TopCV để tham khảo cách diễn đạt và lấy thông tin tuyển dụng từ mô tả cùng các tiêu chí HR đã chọn. Phiếu nháp điền sẵn kỹ năng và bộ tiêu chí sàng lọc. HR có thể chỉnh nội dung và xác nhận tiêu chí trước khi bấm **Lưu tin tuyển dụng**. Dùng **Tiếp tục** nếu muốn tự viết JD.
+Ở bước chọn kỹ năng, bấm **Tạo JD bằng AI** sau khi xem gợi ý. Bạn có thể tạo bản nháp với danh sách kỹ năng đã chọn hoặc để trống. Backend tạo vector cho mô tả, tìm tối đa ba JD TopCV đạt ngưỡng tương đồng và gửi các đoạn nhiệm vụ, yêu cầu đã giới hạn độ dài cho Gemini. Nếu đã chọn kỹ năng, mẫu yêu cầu theo kỹ năng được bổ sung từ cùng kết quả truy xuất. Gemini dùng các mẫu để tham khảo cách trình bày, còn dữ kiện tuyển dụng đến từ mô tả và các tiêu chí đã chọn.
+
+Bản nháp điền tên vị trí, nhiệm vụ, yêu cầu và kỹ năng vào biểu mẫu. Danh sách JD tham khảo hiện ở đầu bản nháp. Nếu không có nguồn phù hợp hoặc dịch vụ truy xuất tạm thời gián đoạn, Gemini vẫn có thể tạo bản nháp từ nội dung nhà tuyển dụng cung cấp. HR có thể sửa trước khi lưu. Dùng **Điền thủ công** nếu muốn tự viết JD, hoặc **Quay lại** để sửa mô tả.
 
 Khi sửa tin, nút **Gợi ý tiêu chí** trong bộ tiêu chí sàng lọc xếp hạng theo 70% độ tương đồng và 30% tần suất cùng ngành.
 
@@ -22,7 +24,7 @@ Chạy lệnh sau từ thư mục LOCCV. `DATABASE_URL` xác định cơ sở d�
 .\.venv\Scripts\python.exe -m backend.criteria import-jina-db "D:\DuLieu\jobs_jina.db"
 ```
 
-Để giữ phần yêu cầu ứng viên từ kho TopCV trong chỉ mục, dùng tệp JSON đã được phép sử dụng. Lệnh ghép theo mã JD và dùng lại vector hiện có. Nạp lại chỉ mục có TopCV thì kèm cùng tùy chọn.
+Để lưu cả mô tả công việc và yêu cầu ứng viên từ kho TopCV trong chỉ mục, dùng tệp JSON đã được phép sử dụng. Lệnh ghép theo mã JD và dùng lại vector hiện có. Nạp lại chỉ mục có TopCV thì kèm cùng tùy chọn.
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.criteria import-jina-db "D:\DuLieu\jobs_jina.db" --topcv-raw "D:\DuLieu\topcv_raw_jds.json"

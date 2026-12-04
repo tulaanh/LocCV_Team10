@@ -440,13 +440,6 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
   .account-full-name { display: none; }
   .account-short-name { display: inline; }
 }
-.jd-rubric-disclosure { border: 1px solid #dce7dc; background: #f6f9f3; border-radius: 12px; padding: 16px 18px; margin: 24px 0; }
-.jd-rubric-disclosure > summary { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: #3d6342; }
-.jd-rubric-disclosure > summary::after { content: "+"; font-size: 19px; font-weight: 400; }
-.jd-rubric-disclosure[open] > summary::after { content: "−"; }
-.jd-rubric-disclosure > summary small { font-size: 10px; color: #7d9072; font-weight: 400; margin-left: auto; }
-.jd-rubric-disclosure > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 5px; border-radius: 3px; }
-.jd-rubric-disclosure .requirement-result { background: transparent; }
 .submit-progress { display: flex; align-items: center; gap: 10px; color: #537448; font-size: 12px; line-height: 1.8; padding: 14px; background: #f0f6e9; border-radius: 10px; }
 .loading-dot { flex: none; height: 16px; width: 16px; border: 2px solid #d0dfc4; border-top-color: #477c4b; border-radius: 50%; animation: loading-turn .8s linear infinite; }
 @keyframes loading-turn { to { transform: rotate(360deg); } }

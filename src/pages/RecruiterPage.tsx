@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ErrorNotice, Loading, Modal, Pager } from "../components/Common";
 import { AIVerification, RecruitmentInsights } from "../components/AIQuality";
 import { RubricEditor } from "../components/RubricEditor";
@@ -30,6 +30,7 @@ import type {
   ApplicationStatus,
   Company,
   Job,
+  JobDraft,
   JobInput,
   Page,
   WorkMode,
@@ -291,9 +292,10 @@ function JobForm({
     [skills, setSkills] = useState(draft.skills.join(", "));
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [detailsMode, setDetailsMode] = useState<"manual" | "generated" | null>(null);
-  const descriptionOnly = postingMode === "ai" && detailsMode === null;
+  const [draftSources, setDraftSources] = useState<JobDraft["sources"] | null>();
+  const descriptionOnly = postingMode === "ai" && draftSources === undefined;
   const rubric = draft.rubric ?? [];
+  const hintId = useId();
   const criteriaContext = {
     title: draft.title,
     category: draft.category,
@@ -345,7 +347,12 @@ function JobForm({
         description={description}
         onDescriptionChange={setDescription}
         onContinue={(items, generated) => {
-          const selectedSkills = items.map(({ skillName }) => skillName);
+          const skillNames = new Map<string, string>();
+          for (const name of [...items.map(({ skillName }) => skillName), ...(generated?.skills ?? [])]) {
+            const key = name.toLocaleLowerCase("vi");
+            if (!skillNames.has(key)) skillNames.set(key, name);
+          }
+          const selectedSkills = [...skillNames.values()];
           const selectedCriteria = items.map(({ criterion }) => ({ ...criterion, id: crypto.randomUUID() }));
           setSkills(selectedSkills.join(", "));
           setDraft((previous) => ({
@@ -359,7 +366,7 @@ function JobForm({
             setDescription(generated.description.join("\n"));
             setRequirements(generated.requirements.join("\n"));
           }
-          setDetailsMode(generated ? "generated" : "manual");
+          setDraftSources(generated?.sources ?? null);
         }}
       />
     );
@@ -378,9 +385,21 @@ function JobForm({
     />
   ) : undefined;
   return (
-    <form className="stack-form" onSubmit={submit}>
-      {detailsMode === "generated" && (
-        <p className="notice">Kiểm tra và chỉnh sửa bản JD do AI tạo trước khi lưu tin tuyển dụng.</p>
+    <form className="stack-form job-form" onSubmit={submit}>
+      {draftSources && (
+        <div className="notice">
+          <p>Kiểm tra và chỉnh sửa bản JD do AI tạo trước khi lưu tin tuyển dụng.</p>
+          {draftSources.length ? (
+            <details>
+              <summary>{draftSources.length} JD tham khảo từ TopCV</summary>
+              <ul>
+                {draftSources.map((source) => (
+                  <li key={source.jobId}>{source.jobTitle} · Mã JD {source.jobId}</li>
+                ))}
+              </ul>
+            </details>
+          ) : <p>Bản nháp được tạo từ mô tả và các tiêu chí bạn cung cấp.</p>}
+        </div>
       )}
       {initial && (
         <p className="notice">
@@ -388,99 +407,132 @@ function JobForm({
           phân tích lại.
         </p>
       )}
-      <label>
-        Vị trí tuyển dụng
-        <input
-          required
-          autoFocus={postingMode === "ai"}
-          minLength={3}
-          maxLength={200}
-          value={draft.title}
-          onChange={(event) => field("title", event.target.value)}
-        />
-      </label>
-      <div className="form-grid">
-        <ChoiceSelect label="Ngành nghề" value={draft.category} onChange={value => field("category", value)} options={categories.slice(1).map(value => ({ value, label: value }))} />
+      <fieldset className="job-form-group">
+        <legend>Thông tin tuyển dụng</legend>
         <label>
-          Địa điểm
+          Vị trí tuyển dụng
           <input
             required
-            maxLength={120}
-            value={draft.location}
-            onChange={(event) => field("location", event.target.value)}
+            autoFocus={postingMode === "ai"}
+            minLength={3}
+            maxLength={200}
+            value={draft.title}
+            onChange={(event) => field("title", event.target.value)}
           />
         </label>
-        <label>
-          Mức lương
+        <div className="form-grid">
+          <ChoiceSelect label="Ngành nghề" value={draft.category} onChange={value => field("category", value)} options={categories.slice(1).map(value => ({ value, label: value }))} />
+          <label>
+            Địa điểm làm việc
+            <input
+              required
+              maxLength={120}
+              value={draft.location}
+              onChange={(event) => field("location", event.target.value)}
+            />
+          </label>
+          <ChoiceSelect
+            label="Hình thức làm việc"
+            value={draft.workMode ?? ""}
+            onChange={(value) => field("workMode", value ? (value as WorkMode) : null)}
+            options={[
+              { value: "", label: "Chưa xác định" },
+              ...Object.entries(workModes).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+          <label>
+            Lịch làm việc
+            <input
+              maxLength={200}
+              value={draft.workingHours}
+              onChange={(event) => field("workingHours", event.target.value)}
+            />
+          </label>
+          <label>Hạn nộp hồ sơ
+            <input type="date" value={draft.expiresOn ?? ""} onChange={event => field("expiresOn", event.target.value || null)} />
+          </label>
+        </div>
+      </fieldset>
+      <fieldset className="job-form-group">
+        <legend>Mức lương</legend>
+        <div className="job-field">
+          <label htmlFor={`${hintId}-salary-input`}>Mức lương hiển thị trên tin</label>
           <input
+            id={`${hintId}-salary-input`}
             required
+            aria-describedby={`${hintId}-salary`}
             maxLength={120}
             value={draft.salary}
             onChange={(event) => field("salary", event.target.value)}
           />
-        </label>
-        <label>Hình thức làm việc
-          <select value={draft.workMode ?? ""} onChange={event => field("workMode", (event.target.value || null) as WorkMode | null)}>
-            <option value="">Chưa xác định</option>
-            {Object.entries(workModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        <label>Lương tối thiểu (VND/tháng)
-          <input type="number" min={1} max={2000000000} value={draft.salaryMin ?? ""} onChange={event => field("salaryMin", event.target.value === "" ? null : Number(event.target.value))} />
-        </label>
-        <label>Lương tối đa (VND/tháng)
-          <input type="number" min={draft.salaryMin ?? 1} max={2000000000} value={draft.salaryMax ?? ""} onChange={event => field("salaryMax", event.target.value === "" ? null : Number(event.target.value))} />
-        </label>
-        <label>Hạn nộp hồ sơ
-          <input type="date" value={draft.expiresOn ?? ""} onChange={event => field("expiresOn", event.target.value || null)} />
-        </label>
+          <small id={`${hintId}-salary`}>Ví dụ 18–25 triệu/tháng hoặc Thỏa thuận</small>
+        </div>
+        <div className="form-grid">
+          <div className="job-field">
+            <label htmlFor={`${hintId}-salary-min`}>Lương tối thiểu (VND/tháng)</label>
+            <small id={`${hintId}-salary-min-hint`}>Tùy chọn</small>
+            <input id={`${hintId}-salary-min`} aria-describedby={`${hintId}-salary-min-hint`} type="number" min={1} max={2000000000} value={draft.salaryMin ?? ""} onChange={event => field("salaryMin", event.target.value === "" ? null : Number(event.target.value))} />
+          </div>
+          <div className="job-field">
+            <label htmlFor={`${hintId}-salary-max`}>Lương tối đa (VND/tháng)</label>
+            <small id={`${hintId}-salary-max-hint`}>Tùy chọn</small>
+            <input id={`${hintId}-salary-max`} aria-describedby={`${hintId}-salary-max-hint`} type="number" min={draft.salaryMin ?? 1} max={2000000000} value={draft.salaryMax ?? ""} onChange={event => field("salaryMax", event.target.value === "" ? null : Number(event.target.value))} />
+          </div>
+        </div>
+      </fieldset>
+      <fieldset className="job-form-group">
+        <legend>Nội dung công việc</legend>
+        <div className="job-field">
+          <label htmlFor={`${hintId}-description`}>Mô tả công việc</label>
+          <small id={`${hintId}-description-hint`}>Mỗi dòng một mục</small>
+          <textarea
+            id={`${hintId}-description`}
+            aria-describedby={`${hintId}-description-hint`}
+            required
+            value={description}
+            onChange={(event) => { setDescription(event.target.value); field("rubricConfirmed", false); }}
+          />
+        </div>
+        <div className="job-field">
+          <label htmlFor={`${hintId}-requirements`}>Yêu cầu ứng viên</label>
+          <small id={`${hintId}-requirements-hint`}>Mỗi dòng một mục</small>
+          <textarea
+            id={`${hintId}-requirements`}
+            aria-describedby={`${hintId}-requirements-hint`}
+            required
+            value={requirements}
+            onChange={(event) => { setRequirements(event.target.value); field("rubricConfirmed", false); }}
+          />
+        </div>
         <label>
-          Thời gian làm việc
+          Kinh nghiệm yêu cầu
           <input
-            maxLength={200}
-            value={draft.workingHours}
-            onChange={(event) => field("workingHours", event.target.value)}
+            maxLength={500}
+            value={draft.experience}
+            onChange={(event) => field("experience", event.target.value)}
           />
         </label>
-      </div>
-      <label>
-        Mô tả công việc (mỗi dòng một mục)
-        <textarea
-          required
-          value={description}
-          onChange={(event) => { setDescription(event.target.value); field("rubricConfirmed", false); }}
-        />
-      </label>
-      <label>
-        Yêu cầu ứng viên (mỗi dòng một mục)
-        <textarea
-          required
-          value={requirements}
-          onChange={(event) => { setRequirements(event.target.value); field("rubricConfirmed", false); }}
-        />
-      </label>
-      <label>
-        Kỹ năng (ngăn cách bằng dấu phẩy)
-        <input
-          value={skills}
-          onChange={(event) => { setSkills(event.target.value); field("rubricConfirmed", false); }}
-        />
-      </label>
-      <label>
-        Kinh nghiệm yêu cầu
-        <input
-          maxLength={500}
-          value={draft.experience}
-          onChange={(event) => field("experience", event.target.value)}
-        />
-      </label>
-      <label>
-        Quyền lợi (mỗi dòng một mục)
-        <textarea
-          value={benefits}
-          onChange={(event) => setBenefits(event.target.value)}
-        />
-      </label>
+        <div className="job-field">
+          <label htmlFor={`${hintId}-skills`}>Kỹ năng</label>
+          <small id={`${hintId}-skills-hint`}>Phân cách các kỹ năng bằng dấu phẩy</small>
+          <input
+            id={`${hintId}-skills`}
+            aria-describedby={`${hintId}-skills-hint`}
+            value={skills}
+            onChange={(event) => { setSkills(event.target.value); field("rubricConfirmed", false); }}
+          />
+        </div>
+        <div className="job-field">
+          <label htmlFor={`${hintId}-benefits`}>Quyền lợi</label>
+          <small id={`${hintId}-benefits-hint`}>Mỗi dòng một mục</small>
+          <textarea
+            id={`${hintId}-benefits`}
+            aria-describedby={`${hintId}-benefits-hint`}
+            value={benefits}
+            onChange={(event) => setBenefits(event.target.value)}
+          />
+        </div>
+      </fieldset>
       <RubricEditor
         value={rubric}
         confirmed={!!draft.rubricConfirmed}
@@ -488,6 +540,7 @@ function JobForm({
         suggestions={suggestions}
         onChange={(items, rubricConfirmed) => setDraft(previous => ({ ...previous, rubric: items, rubricConfirmed }))}
       />
+      <ErrorNotice message={error} />
       <label className="check-row">
         <input
           type="checkbox"
@@ -496,7 +549,6 @@ function JobForm({
         />
         Đang nhận hồ sơ
       </label>
-      <ErrorNotice message={error} />
       <button className="primary" disabled={busy}>
         {busy ? "Đang lưu…" : "Lưu tin tuyển dụng"}
       </button>

@@ -713,3 +713,25 @@ td {
     align-items: stretch;
   }
 }
+
+.job-form > fieldset,
+.job-form .form-grid > * {
+  min-width: 0;
+}
+.job-form-group,
+.job-form-group > label,
+.job-field {
+  display: grid;
+  gap: 8px;
+}
+.job-form-group {
+  gap: 16px;
+}
+.job-form-group > label,
+.job-field {
+  font-size: 12px;
+  font-weight: 600;
+}
+.job-form .job-field small {
+  color: var(--muted);
+}

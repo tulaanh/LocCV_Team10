@@ -18,17 +18,21 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import Settings
 from .criterion_embeddings import DIMENSIONS, MODEL_NAME, MODEL_VERSION, CriterionEmbedder, unit_vectors
 from .database import make_database
+from .job_skills import skill_key, skill_pattern, spellings
 from .models import CriterionSuggestionIndex
 from .rubric import requirement_rules
 from .schemas import (
     CriterionId, CriterionImportance, CriterionSuggestionInput, CriterionSuggestionResult,
-    Input, JDLine, JobDraftInput, JobRequirementExample, JobRequirementExamples, RubricRequirement,
+    Input, JDLine, JobDraftInput, JobDraftReference, JobRequirementExample, JobRequirementExamples, RubricRequirement,
     SkillRequirementExample, SkillSuggestion, SkillSuggestionResult,
 )
 
 RESULT_LIMIT = 8
 SKILL_LIMIT = 10
 EXCERPT_LIMIT = 400
+DRAFT_REFERENCE_LIMIT = 3
+DRAFT_SECTION_LIMIT = 1200
+ROLE_NAME = re.compile(r"^[\w /.+#-]+ (?:developer|engineer|architect|administrator|specialist|analyst|manager)$", re.IGNORECASE)
 REQUIREMENT_BREAK = re.compile(
     r"\r?\n+\s*(?:[-–•]\s*)?|[•●▪]\s*|[-–]\s+(?=[^\W\d_])"
     r"|(?<=[.!?;])\s+(?=[^\W\d_])|(?<=[^\W\d_][.!?])(?=[A-ZÀ-ỸĐ][a-zà-ỹđ])"
@@ -96,6 +100,7 @@ class CriterionCorpus(Input):
 class TopCVJob(BaseModel):
     job_id: str = Field(min_length=1, max_length=200)
     job_title: str = Field(max_length=500)
+    description: str = ""
     requirements: str
 
 
@@ -175,6 +180,7 @@ def import_jina_index(sessions, path: Path, topcv_path: Path | None = None) -> t
                 raise ValueError(f"Mã JD TopCV bị trùng: {job.job_id}")
             topcv_jobs[job.job_id] = {
                 "title": " ".join(job.job_title.split()) or job.job_id,
+                "description": normalize("NFC", job.description.strip()),
                 "requirements": normalize("NFC", job.requirements.strip()),
             }
 
@@ -325,18 +331,26 @@ def suggest_skills(indexes: list[CriterionSuggestionIndex], description: list[st
            or len(index.job_vectors or b"") != len(index.job_items or []) * DIMENSIONS * 4 for index in indexes):
         LOGGER.warning("Skill suggestion index needs to be rebuilt.")
         raise CriteriaUnavailable(STALE_INDEX)
-    embedding = query_embedding("\n".join(description), embedder)
+    description_text = "\n".join(description)
+    embedding = query_embedding(description_text, embedder)
     skills = {}
     totals = Counter()
     occurrences = Counter()
     topic_jobs = 0
+    normalized_description = skill_key(description_text)
     for index in indexes:
         job_items = index.job_items or []
         job_vectors = index.job_vectors or b""
         scores = index_scores(index.vectors, len(index.items), embedding)
         for item, similarity in zip(index.items, scores, strict=True):
             if item["category"] == "skills":
-                skills.setdefault(item["id"], (item, float(similarity)))
+                name = item.get("skillName") or item["text"]
+                if item["text"] == f"Kỹ năng {name}" and ROLE_NAME.fullmatch(name):
+                    continue
+                if item["id"] not in skills:
+                    name = spellings(name)[0]
+                    mentioned = bool(skill_pattern(name, item.get("aliases", [])).search(normalized_description))
+                    skills[item["id"]] = (item, float(similarity), name, mentioned)
                 totals[item["id"]] += item["jobCount"]
         if job_items:
             scores = index_scores(job_vectors, len(job_items), embedding)
@@ -345,21 +359,34 @@ def suggest_skills(indexes: list[CriterionSuggestionIndex], description: list[st
                     topic_jobs += 1
                     occurrences.update(set(job["criterionIds"]))
 
-    semantic = sorted(skills, key=lambda id_: (-skills[id_][1], id_))[:SKILL_LIMIT]
-    popular = sorted(
+    def unique_ranked(ids):
+        seen = set()
+        ranked = []
+        for id_ in ids:
+            key = skill_key(skills[id_][2])
+            if key not in seen:
+                seen.add(key)
+                ranked.append(id_)
+                if len(ranked) == SKILL_LIMIT:
+                    break
+        return ranked
+
+    semantic = unique_ranked(sorted(skills, key=lambda id_: (not skills[id_][3], -skills[id_][1], id_)))
+    popular = unique_ranked(sorted(
         (id_ for id_ in occurrences if id_ in skills),
-        key=lambda id_: (-occurrences[id_], -skills[id_][1], id_),
-    )[:SKILL_LIMIT]
+        key=lambda id_: (not skills[id_][3], -occurrences[id_], -skills[id_][1], id_),
+    ))
 
     def result(id_: str) -> SkillSuggestion:
-        item, similarity = skills[id_]
+        item, similarity, name, mentioned = skills[id_]
         criterion = {key: value for key, value in item.items() if key not in ("skillName", "jobCount", "aliases")}
         return SkillSuggestion(
             criterion=RubricRequirement.model_validate(criterion),
-            skillName=item.get("skillName") or item["text"],
+            skillName=name,
             similarity=similarity,
             totalJobCount=totals[id_],
             similarJobCount=occurrences[id_],
+            mentionedInDescription=mentioned,
         )
 
     return SkillSuggestionResult(
@@ -389,45 +416,76 @@ def requirement_excerpt(requirements: str, skill_pattern: re.Pattern) -> str | N
     return None
 
 
-def find_job_requirement_examples(indexes: list[CriterionSuggestionIndex], body: JobDraftInput,
-                                  embedder: CriterionEmbedder, min_similarity: float) -> JobRequirementExamples:
-    items = [SkillRequirementExample(skillName=criterion.skillName) for criterion in body.criteria]
-    topcv_indexes = [index for index in indexes if any(
-        (job.get("topcv") or {}).get("requirements") for job in index.job_items or []
-    )]
+def rank_topcv_jobs(indexes: list[CriterionSuggestionIndex], description: list[str],
+                    embedder: CriterionEmbedder, min_similarity: float) -> list[dict]:
+    def has_content(job):
+        data = job.get("topcv") or {}
+        return data.get("description") or data.get("requirements")
+
+    topcv_indexes = [index for index in indexes if any(has_content(job) for job in index.job_items or [])]
     if not topcv_indexes:
-        return JobRequirementExamples(items=items)
+        return []
     if any(index.model_version != MODEL_VERSION or
            len(index.job_vectors or b"") != len(index.job_items) * DIMENSIONS * 4 for index in topcv_indexes):
         raise CriteriaUnavailable(STALE_INDEX)
 
-    embedding = query_embedding("\n".join(body.description), embedder)
+    embedding = query_embedding("\n".join(description), embedder)
     ranked = []
-    canonical = defaultdict(dict)
     for index in topcv_indexes:
-        for skill in index.items:
-            if skill["category"] == "skills":
-                canonical[text_key(skill.get("skillName") or skill["text"])][skill["id"]] = skill.get("aliases", [])
         scores = index_scores(index.job_vectors, len(index.job_items), embedding)
         for job, score in zip(index.job_items, scores, strict=True):
-            if score >= min_similarity and (job.get("topcv") or {}).get("requirements"):
+            if score >= min_similarity and has_content(job):
                 ranked.append((float(score), job))
     ranked.sort(key=lambda entry: (-entry[0], entry[1]["id"]))
+    return [job for _, job in ranked]
+
+
+def skill_requirement_examples(indexes: list[CriterionSuggestionIndex], body: JobDraftInput, ranked: list[dict]) -> JobRequirementExamples:
+    items = [SkillRequirementExample(skillName=criterion.skillName) for criterion in body.criteria]
+    if not items or not ranked:
+        return JobRequirementExamples(items=items)
+    canonical = defaultdict(dict)
+    for index in indexes:
+        for skill in index.items:
+            if skill["category"] == "skills":
+                canonical[skill_key(spellings(skill.get("skillName") or skill["text"])[0])][skill["id"]] = skill.get("aliases", [])
 
     for item in items:
-        name = text_key(item.skillName)
+        name = skill_key(spellings(item.skillName)[0])
         linked = canonical.get(name, {})
-        terms = {name, *(text_key(alias) for aliases in linked.values() for alias in aliases)}
-        alternatives = "|".join(re.escape(term) for term in sorted(terms - {""}, key=lambda term: (-len(term), term)))
-        pattern = re.compile(rf"(?<![\w.+#])(?:{alternatives})(?![\w+#]|\.\w)", re.IGNORECASE)
+        aliases = [alias for group in linked.values() for alias in group]
+        pattern = skill_pattern(item.skillName, aliases)
         # Stable sort gives linked jobs priority while keeping the similarity order in each group.
-        candidates = sorted(ranked, key=lambda entry: not linked.keys() & set(entry[1]["criterionIds"]))
-        for _, job in candidates:
+        candidates = sorted(ranked, key=lambda job: not linked.keys() & set(job["criterionIds"]))
+        for job in candidates:
             topcv = job["topcv"]
-            if excerpt := requirement_excerpt(topcv["requirements"], pattern):
+            if excerpt := requirement_excerpt(topcv.get("requirements", ""), pattern):
                 item.example = JobRequirementExample(jobId=job["id"], jobTitle=topcv["title"], excerpt=excerpt)
                 break
     return JobRequirementExamples(items=items)
+
+
+def find_job_requirement_examples(indexes: list[CriterionSuggestionIndex], body: JobDraftInput,
+                                  embedder: CriterionEmbedder, min_similarity: float) -> JobRequirementExamples:
+    ranked = rank_topcv_jobs(indexes, body.description, embedder, min_similarity) if body.criteria else []
+    return skill_requirement_examples(indexes, body, ranked)
+
+
+def retrieve_job_draft_context(indexes: list[CriterionSuggestionIndex], body: JobDraftInput,
+                               embedder: CriterionEmbedder, min_similarity: float
+                               ) -> tuple[list[JobDraftReference], list[SkillRequirementExample]]:
+    ranked = rank_topcv_jobs(indexes, body.description, embedder, min_similarity)
+    references = [
+        JobDraftReference(
+            jobId=job["id"],
+            jobTitle=job["topcv"]["title"],
+            description=job["topcv"].get("description", "")[:DRAFT_SECTION_LIMIT],
+            requirements=job["topcv"].get("requirements", "")[:DRAFT_SECTION_LIMIT],
+        )
+        for job in ranked[:DRAFT_REFERENCE_LIMIT]
+    ]
+    examples = skill_requirement_examples(indexes, body, ranked).items
+    return references, examples
 
 
 def main():
@@ -437,7 +495,7 @@ def main():
     load.add_argument("file", type=Path)
     jina = commands.add_parser("import-jina-db", help="Nạp chỉ mục Jina v3 đã tạo sẵn từ SQLite 9router.")
     jina.add_argument("file", type=Path)
-    jina.add_argument("--topcv-raw", type=Path, help="Ghép yêu cầu ứng viên từ JSON TopCV theo mã JD.")
+    jina.add_argument("--topcv-raw", type=Path, help="Ghép mô tả và yêu cầu ứng viên từ JSON TopCV theo mã JD.")
     args = parser.parse_args()
     settings = Settings()
 

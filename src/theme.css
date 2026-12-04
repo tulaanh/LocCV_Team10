@@ -699,8 +699,7 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
-.guide-faq details[open] > p,
-.jd-rubric-disclosure[open] > :not(summary) {
+.guide-faq details[open] > p {
   animation: loccv-route-fade 200ms var(--ease-out) both;
 }
 

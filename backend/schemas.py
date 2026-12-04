@@ -162,6 +162,7 @@ class SkillSuggestion(BaseModel):
     similarity: float = Field(ge=-1, le=1)
     totalJobCount: int = Field(ge=1)
     similarJobCount: int = Field(ge=0)
+    mentionedInDescription: bool = False
 
 
 class SkillSuggestionResult(BaseModel):
@@ -177,12 +178,20 @@ class JobDraftCriterion(Input):
 
 
 class JobDraftInput(SkillSuggestionInput):
-    criteria: list[JobDraftCriterion] = Field(min_length=1, max_length=15)
+    criteria: list[JobDraftCriterion] = Field(default_factory=list, max_length=15)
 
 
-class JobRequirementExample(BaseModel):
+class JobDraftSource(BaseModel):
     jobId: str
     jobTitle: str
+
+
+class JobDraftReference(JobDraftSource):
+    description: str
+    requirements: str
+
+
+class JobRequirementExample(JobDraftSource):
     excerpt: str
 
 
@@ -198,7 +207,12 @@ class JobRequirementExamples(BaseModel):
 class JobDraft(Input):
     title: str = Field(min_length=3, max_length=200)
     description: list[JDLine] = Field(min_length=1, max_length=30)
-    requirements: list[JDLine] = Field(min_length=1, max_length=30)
+    requirements: list[JDLine] = Field(max_length=30)
+    skills: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=35)
+
+
+class JobDraftResult(JobDraft):
+    sources: list[JobDraftSource]
 
 
 class ApplicationInput(Input):

@@ -48,6 +48,7 @@ export type SkillSuggestion = {
   similarity: number;
   totalJobCount: number;
   similarJobCount: number;
+  mentionedInDescription: boolean;
 };
 export type SkillSuggestionResult = {
   semantic: SkillSuggestion[];
@@ -64,6 +65,8 @@ export type JobDraft = {
   title: string;
   description: string[];
   requirements: string[];
+  skills: string[];
+  sources: { jobId: string; jobTitle: string }[];
 };
 export type RequirementMatch = {
   requirementId: string;

@@ -203,13 +203,39 @@ def test_skill_lists_rank_independently_across_all_jobs_over_the_topic_threshold
     assert [item["skillName"] for item in strict["semantic"]] == ["React", "PowerShell", "CSS", "Vitest"]
 
 
+def test_explicit_skills_rank_first_in_both_lists_and_legacy_role_labels_are_hidden(app, client):
+    criteria = [
+        {"id": "role", "text": "Kỹ năng frontend developer", "skillName": "frontend developer"},
+        {"id": "redis", "text": "Kỹ năng Redis", "skillName": "Redis"},
+        {"id": "react", "text": "Kỹ năng react", "skillName": "react"},
+        {"id": "api", "text": "Kỹ năng restful apis", "skillName": "restful apis"},
+    ]
+    jobs = [{"id": str(i), "category": IT, "description": [f"JD {i}"],
+             "criterionIds": ["role", "redis"] + (["react", "api"] if i == 0 else [])} for i in range(3)]
+    corpus = CriterionCorpus.model_validate({"criteria": criteria, "jobs": jobs})
+    similarities = {row["text"]: score for row, score in zip(criteria, [0.99, 0.95, 0.75, 0.65], strict=True)}
+    similarities.update({f"JD {i}": 0.9 for i in range(3)})
+    embedder = FakeEmbedder(similarities)
+    app.state.criteria_embedder = embedder
+    replace_index(app.state.sessions, corpus, embedder)
+
+    response = client.post(SKILLS_ENDPOINT, json={"description": ["Phát triển giao diện ReactJS và tích hợp REST API."]},
+                           headers=headers("recruiter"))
+    assert response.status_code == 200, response.text
+    for key in ("semantic", "popular"):
+        assert [row["skillName"] for row in response.json()[key]] == ["React", "REST API", "Redis"]
+        assert [row["mentionedInDescription"] for row in response.json()[key]] == [True, True, False]
+
+
+
 def test_skills_keep_semantic_list_for_old_corpora(client, indexed):
     response = client.post(SKILLS_ENDPOINT, json={"description": BODY["description"]}, headers=headers("recruiter"))
     assert response.status_code == 200, response.text
     assert response.json()["popular"] == []
     assert response.json()["similarJobs"] == 0
     first = response.json()["semantic"][0]
-    assert first["skillName"] == first["criterion"]["text"] == "Tối ưu SEO"
+    assert first["skillName"] == first["criterion"]["text"] == "Kiểm thử thành phần"
+    assert first["mentionedInDescription"] is True
 
 
 def test_skill_api_requires_recruiter_and_description(client):

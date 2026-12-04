@@ -9,11 +9,13 @@ from fastapi.testclient import TestClient
 from google import genai
 from sqlalchemy import func, select
 
+from backend.ai import ground_job_requirements
 from backend.auth import get_identity
 from backend.criteria import import_jina_index
 from backend.criterion_embeddings import DIMENSIONS, MODEL_NAME
 from backend.main import create_app
 from backend.models import Job
+from backend.schemas import JobDraft, JobDraftInput
 from .conftest import headers
 from .fakes import fake_identity
 from .test_criteria_suggestions import FakeEmbedder
@@ -52,7 +54,8 @@ def topcv_index(app, tmp_path):
             (id_, skill_id) for id_, (_, _, skills) in jobs.items() for skill_id in skills
         ])
     topcv.write_text(json.dumps({"jobs": [
-        {"job_id": job_id, "job_title": f"Vị trí {job_id}", "requirements": description}
+        {"job_id": job_id, "job_title": f"Vị trí {job_id}", "requirements": description,
+         "description": f"Nhiệm vụ của {job_id}. " + "Triển khai theo đặc tả. " * 70}
         for job_id, (_, description, _) in reversed(list(jobs.items())) if job_id.startswith("topcv-")
     ]}), encoding="utf-8")
     # ASP.NET has no indexed job link. Literal matches still count as evidence.
@@ -147,12 +150,17 @@ def test_job_draft_calls_gemini_with_selected_criteria_and_never_creates_job(cli
         assert request.url.path.endswith("/models/gemini-3.5-flash-lite:generateContent")
         assert request.headers["x-goog-api-key"] == "test-gemini-key"
         payload = json.loads(request.content)
-        assert json.loads(payload["contents"][0]["parts"][0]["text"]) == {
+        prompt_data = json.loads(payload["contents"][0]["parts"][0]["text"])
+        references = prompt_data.pop("jobReferences")
+        assert [ref["title"] for ref in references] == ["Vị trí topcv-top", "Vị trí topcv-unlinked", "Vị trí topcv-alias"]
+        assert references[0]["description"].startswith("Nhiệm vụ của topcv-top.")
+        assert len(references[0]["description"]) <= 1200
+        assert prompt_data == {
             **body, "requirementExamples": [{"skillName": "React", "excerpt": "Nắm vững ReactJS để phát triển giao diện."}],
         }
         config = payload["generationConfig"]
         assert config["responseMimeType"] == "application/json"
-        assert set(config["responseSchema"]["properties"]) == {"title", "description", "requirements"}
+        assert set(config["responseSchema"]["properties"]) == {"title", "description", "requirements", "skills"}
         assert "additionalProperties" not in config["responseSchema"] and "additional_properties" not in config["responseSchema"]
         return gemini_response(draft)
 
@@ -161,10 +169,13 @@ def test_job_draft_calls_gemini_with_selected_criteria_and_never_creates_job(cli
     with TestClient(draft_app) as enabled:
         assert enabled.post(endpoint, json=body).status_code == 401
         assert enabled.post(endpoint, json=body, headers=headers()).status_code == 403
-        assert enabled.post(endpoint, json={**body, "criteria": []}, headers=recruiter_headers).status_code == 422
         response = enabled.post(endpoint, json=body, headers=recruiter_headers)
         assert response.status_code == 200
-        assert response.json() == draft
+        assert response.json() == {
+            **draft, "skills": [],
+            "sources": [{"jobId": id_, "jobTitle": f"Vị trí {id_}"} for id_ in ("topcv-top", "topcv-unlinked", "topcv-alias")],
+        }
+        assert topcv_index.calls == [(True, body["description"])]
         assert enabled.post(endpoint, json=body, headers=recruiter_headers).status_code == 429
         with draft_app.state.sessions() as db:
             assert db.scalar(select(func.count()).select_from(Job)) == 0
@@ -186,3 +197,56 @@ def test_job_draft_restores_selected_requirements_when_model_omits_them(draft_ap
         "Bắt buộc — Xây dựng thành phần React",
         "Ưu tiên — Vitest. Viết kiểm thử thành phần",
     ]
+
+
+@pytest.mark.parametrize("with_references", [True, False])
+def test_job_draft_can_run_directly_from_description(draft_app, topcv_index, monkeypatch, with_references):
+    description = ["Phát triển giao diện React."]
+    generated = {
+        "title": "Lập trình viên Frontend",
+        "description": ["Phát triển và bảo trì các thành phần giao diện bằng React."],
+        "requirements": ["Biết xây dựng các thành phần giao diện bằng React."],
+        "skills": ["React"],
+    }
+    requests = []
+    def handler(request):
+        payload = json.loads(request.content)
+        requests.append(json.loads(payload["contents"][0]["parts"][0]["text"]))
+        return gemini_response(generated)
+
+    if with_references:
+        draft_app.state.criteria_embedder = topcv_index
+    mock_gemini(monkeypatch, handler)
+    with TestClient(draft_app) as enabled:
+        response = enabled.post("/api/me/job-drafts", json={"description": description}, headers=headers("recruiter"))
+    assert response.status_code == 200, response.text
+    data = response.json()
+    sources = data.pop("sources")
+    assert data == generated
+    assert len(sources) == (3 if with_references else 0)
+    assert len(requests) == 1
+    assert requests[0]["description"] == description
+    assert requests[0]["criteria"] == []
+    assert ("jobReferences" in requests[0]) == with_references
+
+def test_job_draft_recovers_requirements_from_explicit_skills_only():
+    body = JobDraftInput(description=["Phát triển giao diện React và tích hợp REST API."])
+    draft = JobDraft(title="Frontend Developer", description=body.description,
+                     requirements=[], skills=["React", "REST API", "Redis"])
+    assert ground_job_requirements(draft, body).requirements == [
+        "Có khả năng sử dụng React trong công việc.",
+        "Có khả năng sử dụng REST API trong công việc.",
+    ]
+
+
+def test_generic_requirement_uses_input_task_and_skills_have_unique_labels():
+    body = JobDraftInput(
+        description=["Tích hợp REST API và xử lý trạng thái dữ liệu trống."],
+        criteria=[{"skillName": "REST API", "text": "Kỹ năng restful apis", "importance": "preferred"}],
+    )
+    draft = JobDraft(title="Frontend Developer", description=body.description,
+                     requirements=["Ưu tiên ứng viên có kỹ năng REST API"],
+                     skills=["REST API", "restful apis"])
+    result = ground_job_requirements(draft, body)
+    assert result.requirements == ["Ưu tiên ứng viên có khả năng tích hợp REST API và xử lý trạng thái dữ liệu trống."]
+    assert result.skills == ["REST API"]

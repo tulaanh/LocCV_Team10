@@ -9,6 +9,11 @@ export const matchLabels = {
   contradicted: "Có thông tin trái yêu cầu",
 };
 
+const defaultEvidence = {
+  full: "CV có bằng chứng cụ thể đáp ứng tiêu chí.",
+  partial: "CV có bằng chứng liên quan nhưng chưa đủ để xác nhận đáp ứng tiêu chí.",
+};
+
 export function RubricEditor({
   value,
   confirmed,
@@ -35,8 +40,7 @@ export function RubricEditor({
           text,
           category: "skills",
           importance: "required",
-          full: "",
-          partial: "",
+          ...defaultEvidence,
         },
       ],
       false,
@@ -46,17 +50,12 @@ export function RubricEditor({
   const preferredCount = value.length - requiredCount;
   return (
     <fieldset className="rubric-editor">
-      <legend>Bộ tiêu chí sàng lọc HR (Bắt buộc / Ưu tiên)</legend>
+      <legend>Tiêu chí sàng lọc hồ sơ</legend>
       <p>
-        Tách từng yêu cầu tuyển dụng thành tiêu chí <strong>Bắt buộc (Must-have)</strong> hoặc{" "}
-        <strong>Ưu tiên (Nice-to-have)</strong>, không cần chia trọng số %. Nếu để trống, hệ thống tự
-        trích tiêu chí từ các dòng Yêu cầu ứng viên và Kỹ năng trong JD.
+        Chọn <strong>Bắt buộc</strong> hoặc <strong>Ưu tiên</strong> cho từng tiêu chí. Nếu để trống danh
+        sách, hệ thống sẽ tự tạo tiêu chí từ mục <strong>Yêu cầu ứng viên</strong> và{" "}
+        <strong>Kỹ năng</strong> khi lưu tin.
       </p>
-      {!value.length && (
-        <p className="notice">
-          Tin này sẽ tự động tạo bộ tiêu chí sàng lọc từ JD. Bạn có thể tự cấu hình chi tiết hơn bên dưới.
-        </p>
-      )}
       <div className="button-row">
         <button type="button" className="secondary" disabled={value.length >= 15} onClick={() => add()}>
           + Thêm tiêu chí sàng lọc
@@ -104,7 +103,7 @@ export function RubricEditor({
               minLength={3}
               maxLength={1000}
               value={row.text}
-              onChange={(e) => update(index, { text: e.target.value })}
+              onChange={(e) => update(index, { ...defaultEvidence, text: e.target.value })}
             />
           </label>
           <div className="form-grid">
@@ -137,30 +136,6 @@ export function RubricEditor({
               ]}
             />
           </div>
-          <label>
-            Đáp ứng đầy đủ khi {index + 1}
-            <textarea
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={2}
-              value={row.full}
-              onChange={(e) => update(index, { full: e.target.value })}
-              placeholder="Ví dụ: CV ghi rõ ít nhất 2 năm trực tiếp phát triển ứng dụng React."
-            />
-          </label>
-          <label>
-            Đáp ứng một phần khi {index + 1}
-            <textarea
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={2}
-              value={row.partial}
-              onChange={(e) => update(index, { partial: e.target.value })}
-              placeholder="Ví dụ: Có công việc React cụ thể nhưng dưới 2 năm hoặc chưa rõ thời gian."
-            />
-          </label>
         </section>
       ))}
       {!!value.length && (

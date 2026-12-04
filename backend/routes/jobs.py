@@ -7,14 +7,14 @@ from sqlalchemy.orm import load_only
 
 from ..ai import AnalysisFailure, error_code, ground_job_requirements, job_snapshot, reserve_ai_request
 from ..auth import recruiter
-from ..criteria import CriteriaUnavailable, find_job_requirement_examples, suggest_criteria, suggest_skills, text_key
+from ..criteria import CriteriaUnavailable, find_job_requirement_examples, retrieve_job_draft_context, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
 from ..job_availability import eligible_jobs
 from ..models import Company, CriterionSuggestionIndex, Job, uid
 from ..recommendations import job_embedding_text
 from ..presenters import company_data, job_card_data, job_data, paginate_jobs
 from ..schemas import (
-    CriterionSuggestionInput, CriterionSuggestionResult, JobDraft, JobDraftInput, JobInput,
+    CriterionSuggestionInput, CriterionSuggestionResult, JobDraftInput, JobDraftResult, JobDraftSource, JobInput,
     JobRequirementExamples, SkillSuggestionInput, SkillSuggestionResult,
 )
 
@@ -117,26 +117,32 @@ def get_job(job_id: str, includeRelated: bool = False, db=Depends(get_db)):
     }
 
 
-def load_requirement_examples(body: JobDraftInput, request: Request) -> JobRequirementExamples:
+def load_reference_indexes(request: Request):
     state = request.app.state
     with state.sessions() as db:
-        indexes = db.scalars(select(CriterionSuggestionIndex).options(load_only(
+        return db.scalars(select(CriterionSuggestionIndex).options(load_only(
             CriterionSuggestionIndex.model_version, CriterionSuggestionIndex.items,
             CriterionSuggestionIndex.job_items, CriterionSuggestionIndex.job_vectors,
         ))).all()
-    return find_job_requirement_examples(indexes, body, state.criteria_embedder,
-                                         state.settings.criteria_topic_min_similarity)
 
 
 @router.post("/me/job-requirement-examples", response_model=JobRequirementExamples, dependencies=[Depends(recruiter)])
 def job_requirement_examples(body: JobDraftInput, request: Request):
     try:
-        return load_requirement_examples(body, request)
+        state = request.app.state
+        return find_job_requirement_examples(load_reference_indexes(request), body, state.criteria_embedder,
+                                             state.settings.criteria_topic_min_similarity)
     except CriteriaUnavailable as error:
         raise HTTPException(503, str(error) or "Chưa thể tìm mẫu TopCV. Vui lòng thử lại.") from None
 
 
-@router.post("/me/job-drafts", response_model=JobDraft, dependencies=[Depends(recruiter)])
+def load_draft_context(body: JobDraftInput, request: Request):
+    state = request.app.state
+    return retrieve_job_draft_context(load_reference_indexes(request), body, state.criteria_embedder,
+                                      state.settings.criteria_topic_min_similarity)
+
+
+@router.post("/me/job-drafts", response_model=JobDraftResult, dependencies=[Depends(recruiter)])
 async def draft_job(body: JobDraftInput, request: Request):
     settings = request.app.state.settings
     if not (settings.gemini_api_key and settings.gemini_job_draft_model):
@@ -144,13 +150,18 @@ async def draft_job(body: JobDraftInput, request: Request):
     try:
         reserve_ai_request(request.app.state.sessions, settings)
         try:
-            results = await run_in_threadpool(load_requirement_examples, body, request)
-            examples = results.items
+            references, examples = await run_in_threadpool(load_draft_context, body, request)
         except CriteriaUnavailable:
-            logger.warning("TopCV requirement examples unavailable for a job draft.")
-            examples = []
-        draft = await request.app.state.job_drafter.draft_job(body, examples)
-        return ground_job_requirements(draft, body)
+            logger.warning("TopCV references unavailable for a job draft.")
+            references, examples = [], []
+        draft = await request.app.state.job_drafter.draft_job(body, examples, references)
+        sources = {reference.jobId: JobDraftSource(jobId=reference.jobId, jobTitle=reference.jobTitle)
+                   for reference in references}
+        for item in examples:
+            if item.example and item.example.jobId not in sources:
+                example = item.example
+                sources[example.jobId] = JobDraftSource(jobId=example.jobId, jobTitle=example.jobTitle)
+        return JobDraftResult(**ground_job_requirements(draft, body).model_dump(), sources=list(sources.values()))
     except AnalysisFailure as error:
         raise HTTPException(429, str(error)) from None
     except Exception as error:
