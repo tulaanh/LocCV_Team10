@@ -125,6 +125,6 @@ Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET c
 
 Chạy `python -m alembic upgrade head` trước khi khởi động phiên bản này. Migration thêm hồ sơ nghề nghiệp riêng tư, dữ liệu gợi ý và các trường tùy chọn trên tin tuyển dụng. Hạn nộp tính đến hết ngày đã chọn theo giờ Việt Nam.
 
-Tab và API gợi ý bật mặc định ở môi trường phát triển. Trên production, đặt `JOB_RECOMMENDATIONS_ENABLED=true` để mở tab sau khi chạy migration. Hồ sơ nghề nghiệp vẫn có thể cập nhật khi tab gợi ý đang tắt. Để tạo vector, bật worker và cấu hình `JINA_API_KEY`. Worker bổ sung vector theo lô cho cả tin cũ và tin mới. Ứng viên phải đồng ý riêng trước khi tạo vector hồ sơ. Nếu thiếu key hoặc dịch vụ gián đoạn, thứ hạng vẫn dùng kỹ năng, vị trí, ngành nghề và sở thích trong LOCCV.
+Tab và API gợi ý luôn bật trên production sau khi chạy migration. Ở môi trường phát triển và kiểm thử, dùng `JOB_RECOMMENDATIONS_ENABLED=false` nếu cần tắt gợi ý. Để tạo vector, bật worker và cấu hình `JINA_API_KEY`. Worker bổ sung vector theo lô cho cả tin cũ và tin mới. Ứng viên phải đồng ý riêng trước khi tạo vector hồ sơ. Nếu thiếu key hoặc dịch vụ gián đoạn, thứ hạng vẫn dùng kỹ năng, vị trí, ngành nghề và sở thích trong LOCCV.
 
 Các log `recommendations_served`, `recommendation_embedding_batch_failed` và `recommendation_conversion` ghi độ trễ, lần dùng xếp hạng dự phòng, danh sách trống, lỗi lô và lượt lưu/ứng tuyển từ thẻ gợi ý. Log này dùng bộ đếm tổng hợp và không chứa dữ liệu hồ sơ hay mã ứng viên.

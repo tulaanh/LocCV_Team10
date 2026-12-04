@@ -55,7 +55,7 @@ def preview_cv(body: CareerCVPreviewInput, user=Depends(candidate), db=Depends(g
 
 
 def require_recommendations(request: Request):
-    if not request.app.state.settings.recommendations_enabled:
+    if not request.app.state.settings.recommendations_available:
         raise HTTPException(404, "Gợi ý việc làm chưa được bật.")
 
 

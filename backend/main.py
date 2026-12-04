@@ -36,7 +36,7 @@ def create_app(settings=None):
         if settings.worker_enabled:
             app.state.worker = AnalysisWorker(sessions, app.state.analyzer, settings)
             tasks.append(asyncio.create_task(app.state.worker.run()))
-            if settings.recommendations_enabled and settings.jina_api_key:
+            if settings.recommendations_available and settings.jina_api_key:
                 tasks.append(asyncio.create_task(refresh_loop(sessions, app.state.criteria_embedder)))
         try:
             yield
@@ -84,7 +84,7 @@ def create_app(settings=None):
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
                 "configured": bool(settings.supabase_url and settings.supabase_anon_key),
                 "aiEnabled": settings.ai_configured and settings.worker_enabled,
-                "aiService": "Gemini", "recommendationsEnabled": settings.recommendations_enabled}
+                "aiService": "Gemini", "recommendationsEnabled": settings.recommendations_available}
 
     @app.get("/api/health")
     def health(request: Request):

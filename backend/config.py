@@ -26,13 +26,15 @@ class Settings:
     ai_daily_limit: int = int(os.getenv("AI_MAX_REQUESTS_PER_DAY", "20"))
     ai_temperature: float = float(os.getenv("AI_TEMPERATURE", "0"))
     ai_consensus_runs: int = int(os.getenv("AI_CONSENSUS_RUNS", "1"))
-    recommendations_enabled: bool = os.getenv(
-        "JOB_RECOMMENDATIONS_ENABLED", "false" if os.getenv("APP_ENV") == "production" else "true",
-    ).lower() == "true"
+    recommendations_enabled: bool = os.getenv("JOB_RECOMMENDATIONS_ENABLED", "true").lower() == "true"
     worker_enabled: bool = os.getenv("WORKER_ENABLED", "true").lower() == "true"
     jina_api_key: str = field(default=os.getenv("JINA_API_KEY", "").strip(), repr=False)
     criteria_min_similarity: float = float(os.getenv("CRITERIA_MIN_SIMILARITY", "0.40"))
     criteria_topic_min_similarity: float = float(os.getenv("CRITERIA_TOPIC_MIN_SIMILARITY", "0.55"))
+
+    @property
+    def recommendations_available(self):
+        return self.app_env == "production" or self.recommendations_enabled
 
     @property
     def ai_model(self):

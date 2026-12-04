@@ -183,6 +183,15 @@ def test_rollout_flag_keeps_profile_editable(app, client, monkeypatch):
     assert put_profile(client, skills=["SQL"])["skills"] == ["SQL"]
 
 
+def test_production_always_enables_recommendations(app, client, monkeypatch, job):
+    monkeypatch.setattr(app.state, "settings", replace(
+        app.state.settings, app_env="production", recommendations_enabled=False,
+    ))
+    assert client.get("/api/config").json()["recommendationsEnabled"] is True
+    assert client.get(FEED).status_code == 401
+    assert feed(client)["items"][0]["job"]["id"] == job["id"]
+
+
 def test_embedding_changes_rank_and_save_is_used_as_a_signal(client, app, job, job_body):
     semantic = create_job(client, job_body, title="UI Engineer", description=["Semantic UI posting."])
     different = create_job(client, job_body, title="Tư vấn kinh doanh", category="Kinh doanh", skills=["Excel"])
