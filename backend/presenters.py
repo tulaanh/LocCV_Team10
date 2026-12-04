@@ -9,6 +9,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import load_only, defer
 
 
+MANUAL_REVIEW_MESSAGE = "AI chưa tạo được phiếu sàng lọc đủ điều kiện kiểm chứng. Hãy xem CV gốc và đối chiếu theo yêu cầu tuyển dụng."
+
+
 def timestamp(value):
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
 
@@ -63,6 +66,7 @@ def analysis_data(analysis, revision, candidate_name=None, include_debug=False, 
     criteria_source = snapshot.get("criteriaSource") or ("recruiter_confirmed" if snapshot.get("rubric") else "auto_from_jd")
     screening_summary = None
     recommendation = analysis.recommendation
+    manual_review = analysis.status == "failed"
     if analysis.status == "completed" and analysis.result and criteria and analysis.result.get("requirementMatches"):
         try:
             evaluated = evaluate_screening(analysis.result["requirementMatches"], criteria)
@@ -76,9 +80,10 @@ def analysis_data(analysis, revision, candidate_name=None, include_debug=False, 
         **({"cvId": cv_id} if cv_id is not None else {}),
         "revision": analysis.revision, "stale": (analysis.revision != revision or analysis.prompt_version != PROMPT_VERSION
                                                  or (current_model is not None and analysis.model != current_model)),
-        "recommendation": recommendation,
+        "recommendation": None if manual_review else recommendation,
         "screeningSummary": screening_summary,
-        "result": analysis.result, "error": analysis.error,
+        "result": None if manual_review else analysis.result, "error": analysis.error,
+        "manualReview": {"message": MANUAL_REVIEW_MESSAGE} if manual_review else None,
         **({"debugOutput": analysis.debug_output} if include_debug else {}),
         "model": analysis.model.split(":", 2)[-1] if analysis.model.startswith("nine_router:") else analysis.model,
         "provider": "nine_router" if analysis.model.startswith("nine_router:") else "gemini",

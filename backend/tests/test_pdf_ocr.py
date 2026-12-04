@@ -9,14 +9,15 @@ from reportlab.pdfgen import canvas
 
 from backend.ai import GeminiAnalyzer
 from backend.files import extract_text
+from backend.schemas import CitationRepair, EvidenceRepair, VerificationRepair
 from .conftest import headers
 from .fakes import fake_analysis, scanned_pdf_bytes as scanned_cv
 from .test_workflows import apply, process
 
 
-@pytest.mark.parametrize("repair_succeeds", [True, False])
+@pytest.mark.parametrize("scenario", ["rewritten_quote", "unknown_line", "missing_details"])
 def test_candidate_pdf_analysis_uses_column_order_and_verifies_evidence_after_retry(
-    client, app, job, monkeypatch, repair_succeeds,
+    client, app, job, monkeypatch, scenario,
 ):
     output = io.BytesIO()
     pdf = canvas.Canvas(output)
@@ -36,16 +37,24 @@ def test_candidate_pdf_analysis_uses_column_order_and_verifies_evidence_after_re
 
     async def generate(model, instruction, data, result_type):
         cv = data["cv"]
-        if isinstance(cv, str):
-            assert source_quote in cv
-            evidence = corrected_quote
-        else:
+        if isinstance(cv, dict):
             assert "mã dòng" in instruction
             source_id = next(line_id for line_id, line in cv.items() if line == source_quote)
-            evidence = source_id if repair_succeeds else "L9999"
+            evidence = "L9999" if scenario == "unknown_line" else source_id
+            assert result_type is EvidenceRepair
+            return EvidenceRepair(
+                citations=[CitationRepair(requirementId=criterion_id, evidence=[evidence])
+                           for criterion_id, fields in data["repairs"].items() if fields["repairEvidence"]],
+                verificationDetails=[VerificationRepair(requirementId=criterion_id, missing=["Xác minh số năm thực hành."])
+                                     for criterion_id, fields in data["repairs"].items() if fields["repairMissing"]],
+            )
+        assert source_quote in cv
+        evidence = source_quote if scenario == "missing_details" else corrected_quote
         result = await fake_analysis(source_quote, data["job"], model)
         for match in result.requirementMatches:
             match.evidence = [evidence]
+        if scenario == "missing_details":
+            result.requirementMatches[0].status = "partial"
         return result
 
     analyzer = GeminiAnalyzer(app.state.settings)
@@ -59,9 +68,13 @@ def test_candidate_pdf_analysis_uses_column_order_and_verifies_evidence_after_re
     assert process(app)
     assert provider.await_count == 2
     payload = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
-    if repair_succeeds:
+    if scenario != "unknown_line":
         assert payload["status"] == "completed"
-        assert payload["result"]["requirementMatches"][0]["evidence"] == [source_quote]
+        match = payload["result"]["requirementMatches"][0]
+        assert match["evidence"] == [source_quote]
+        if scenario == "missing_details":
+            assert match["status"] == "partial"
+            assert match["missing"] == ["Xác minh số năm thực hành."]
     else:
         assert payload["status"] == "failed"
         assert payload["result"] is None and payload["recommendation"] is None

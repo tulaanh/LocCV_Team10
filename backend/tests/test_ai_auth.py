@@ -14,7 +14,7 @@ from backend.main import create_app
 from backend.models import Analysis, User
 from backend.routes.applications import csv_safe
 from backend.rubric import evaluate_screening
-from backend.schemas import AIResult, RequirementMatch
+from backend.schemas import AIResult, EvidenceRepair, RequirementMatch
 from .conftest import headers
 from .test_workflows import apply, process
 
@@ -182,6 +182,14 @@ def test_gemini_sdk_boundary_and_no_tools(monkeypatch):
     assert captured["config"].temperature == 0.0
     assert captured["config"].seed == 0
     assert not captured["config"].tools
+
+
+def test_gemini_repair_schema_requires_details_and_omits_status():
+    schema = gemini_response_schema(EvidenceRepair)
+    verification = schema["$defs"]["VerificationRepair"]
+    assert verification["properties"]["missing"]["minItems"] == 1
+    assert set(verification["properties"]) == {"requirementId", "missing"}
+    assert set(schema["$defs"]["CitationRepair"]["properties"]) == {"requirementId", "evidence"}
 
 
 def test_production_refuses_local_database():

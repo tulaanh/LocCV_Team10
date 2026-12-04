@@ -22,8 +22,9 @@ export const analysisStatuses = {
   pending: "Đang chờ",
   running: "Đang phân tích",
   completed: "Hoàn thành",
-  failed: "Phân tích lỗi",
+  failed: "Cần xem thủ công",
 };
+export const manualReviewMessage = "Hãy xem CV gốc và đối chiếu theo yêu cầu tuyển dụng.";
 export const workModes = {
   onsite: "Tại văn phòng",
   hybrid: "Kết hợp",

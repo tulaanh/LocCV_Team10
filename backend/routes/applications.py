@@ -316,6 +316,8 @@ def export_results(job_id: str, request: Request, user=Depends(recruiter), db=De
                 pref_ratio = f"{pref['met']}/{pref['total']} đạt" if pref["total"] else "—"
             except ValueError:
                 pass
-        writer.writerow([csv_safe(value) for value in [application.candidate_name, application.source, task.status,
-                         rec_label, req_ratio, pref_ratio, (task.result or {}).get("summary", task.error or ""), task.revision, task.model]])
+        review_status = "Cần xem thủ công" if task.status == "failed" else task.status
+        summary = "" if task.status == "failed" else (task.result or {}).get("summary", "")
+        writer.writerow([csv_safe(value) for value in [application.candidate_name, application.source, review_status,
+                         rec_label, req_ratio, pref_ratio, summary, task.revision, task.model]])
     return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="loccv-results.csv"'})

@@ -152,11 +152,13 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
                     ? "Bạn đã chọn xem xét thủ công."
                     : item.analysis?.stale
                       ? "Yêu cầu hoặc cấu hình AI đã thay đổi, kết quả cũ cần đánh giá lại."
+                      : item.analysis?.status === "failed"
+                        ? "Hồ sơ đã gửi và cần nhà tuyển dụng xem xét thủ công."
                       : item.analysis
                         ? `AI: ${analysisStatuses[item.analysis.status]}`
                         : "Chưa có kết quả AI."}
                 </p>
-                {item.analysis?.error && (
+                {item.analysis?.status !== "failed" && item.analysis?.error && (
                   <ErrorNotice message={item.analysis.error} />
                 )}
               </article>

@@ -6,11 +6,11 @@ from fastapi import HTTPException
 from pypdf import PdfWriter
 from sqlalchemy import select
 
-from backend.ai import AnalysisWorker
+from backend.ai import AnalysisWorker, GeminiAnalyzer, InvalidAIOutput
 from backend.files import extract_text
 from backend.models import Analysis
 from .conftest import headers
-from .fakes import docx_bytes
+from .fakes import docx_bytes, fake_analysis
 
 
 def apply(client, job, cv, ai=True):
@@ -319,12 +319,57 @@ def test_recruiter_inbox_ai_failure_and_retry(client, app, job, cv):
     assert process(app)
     inbox = "/api/me/notifications"
     assert client.get(inbox, headers=headers("recruiter")).json()["items"][0]["kind"] == "analysis_failed"
+    result = client.get(f"/api/jobs/{job['id']}/analyses?bucket=processing", headers=headers("recruiter")).json()
+    item = result["items"][0]
+    assert item["manualReview"]["message"] and item["criteria"]
+    assert item["result"] is None and item["recommendation"] is None and item["screeningSummary"] is None
+    assert sum(result["recommendationCounts"].values()) == 0
+    with app.state.sessions() as db:
+        assert db.get(Analysis, item["id"]).score is None
+    candidate_item = client.get("/api/me/applications", headers=headers()).json()["items"][0]
+    assert candidate_item["analysis"]["manualReview"] == item["manualReview"]
+    assert candidate_item["status"] == application["status"]
+    assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).is_success
+    export = client.get(f"/api/jobs/{job['id']}/results.csv", headers=headers("recruiter"))
+    assert "Cần xem thủ công" in export.text
     app.state.analyzer = original_analyzer
     client.post(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter"),
                 json={"applicationIds": [application["id"]]})
     assert process(app)
     kinds = [item["kind"] for item in client.get(inbox, headers=headers("recruiter")).json()["items"]]
     assert kinds == ["analysis_completed", "analysis_failed", "application_received"]
+
+
+@pytest.mark.parametrize("failure", ["invalid_json", "missing_criteria"])
+@pytest.mark.parametrize("repair_succeeds", [False, True])
+def test_invalid_ai_response_retries_then_finishes_with_verified_or_manual_outcome(
+    client, app, job, cv, monkeypatch, failure, repair_succeeds,
+):
+    analyzer = GeminiAnalyzer(app.state.settings)
+    requests = []
+
+    async def generate(model, instruction, data, result_type):
+        requests.append(instruction)
+        result = await fake_analysis(data["cv"], data["job"], model)
+        if len(requests) == 2 and repair_succeeds:
+            return result
+        if failure == "invalid_json":
+            raise InvalidAIOutput("Invalid JSON", "{not JSON}")
+        result.requirementMatches.pop()
+        return result
+
+    monkeypatch.setattr(analyzer, "_generate_json", generate)
+    app.state.analyzer = analyzer
+    apply(client, job, cv)
+    assert process(app)
+    assert len(requests) == 2 and "không trùng hoặc thiếu" in requests[1]
+    item = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
+    if repair_succeeds:
+        assert item["status"] == "completed" and item["manualReview"] is None
+        assert len(item["result"]["requirementMatches"]) == len(item["criteria"])
+    else:
+        assert item["status"] == "failed" and item["manualReview"] is not None
+        assert item["result"] is None and item["recommendation"] is None
 
 
 def test_cached_analysis_creates_recruiter_notice(client, app, job, cv):

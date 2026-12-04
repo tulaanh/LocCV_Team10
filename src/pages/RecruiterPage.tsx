@@ -16,6 +16,7 @@ import {
   categories,
   dateLabel,
   lines,
+  manualReviewMessage,
   recommendationLabels,
   statuses,
   validateCV,
@@ -912,7 +913,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
                 }}
               >
                 <strong>{analyses.counts.pending + analyses.counts.running + analyses.counts.failed}</strong>
-                <span>Chờ xử lý / Lỗi</span>
+                <span>Chờ xử lý / Xem thủ công</span>
               </button>
             </div>
             <div className="ai-filter-bar">
@@ -1006,7 +1007,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
                                 {analysisStatuses[item.status]}
                               </span>
                             )}
-                            {item.error && (
+                            {item.status !== "failed" && item.error && (
                               <small className="error-inline">{item.error}</small>
                             )}
                           </div>
@@ -1120,7 +1121,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
                 </div>
                 {renderAnalysisFeedback(item.id)}
                 {item.analysis && !item.analysis.stale && item.analysis.status === "failed" && (
-                  <p className="notice">{item.analysis.error || "Phân tích gặp lỗi. Vui lòng thử lại."}</p>
+                  <p className="notice"><strong>{analysisStatuses.failed}.</strong> {item.analysis.manualReview?.message || manualReviewMessage}</p>
                 )}
                 {item.analysis && !item.analysis.stale && (item.analysis.status === "pending" || item.analysis.status === "running") && (
                   <p className="muted">{analysisStatuses[item.analysis.status]}</p>
@@ -1225,11 +1226,12 @@ function AnalysisDetail({ item }: { item: Analysis }) {
         {item.model} · {item.promptVersion} · Yêu cầu v{item.revision} ·{" "}
         {dateLabel(item.updatedAt)}
       </p>
-      <ErrorNotice message={item.error || ""} />
-      {item.status === "failed" && item.debugOutput && (
+      {item.status !== "failed" && <ErrorNotice message={item.error || ""} />}
+      {item.status === "failed" && (item.error || item.debugOutput) && (
         <details>
-          <summary>Phản hồi thô từ AI (dùng để gỡ lỗi)</summary>
-          <pre className="analysis-debug-output">{item.debugOutput}</pre>
+          <summary>Chi tiết kỹ thuật</summary>
+          {item.error && <p>{item.error}</p>}
+          {item.debugOutput && <pre className="analysis-debug-output">{item.debugOutput}</pre>}
         </details>
       )}
       {item.result ? (
@@ -1317,12 +1319,14 @@ function AnalysisDetail({ item }: { item: Analysis }) {
             )}
           </section>
         </>
+      ) : item.status === "failed" ? (
+        <section>
+          <h3>{analysisStatuses.failed}</h3>
+          <p>{item.manualReview?.message || manualReviewMessage}</p>
+          {criteria.length > 0 && <ul>{criteria.map(criterion => <li key={criterion.id}>{criterion.text}</li>)}</ul>}
+        </section>
       ) : (
-        <p className="muted">
-          {item.status === "failed"
-            ? "Phân tích gặp lỗi. Bạn có thể mở phản hồi thô ở trên để kiểm tra hoặc bấm Phân tích / thử lại ở danh sách hồ sơ."
-            : `${analysisStatuses[item.status]}. Kết quả sẽ xuất hiện sau khi xử lý hoàn tất.`}
-        </p>
+        <p className="muted">{analysisStatuses[item.status]}. Kết quả sẽ xuất hiện sau khi xử lý hoàn tất.</p>
       )}
     </div>
   );

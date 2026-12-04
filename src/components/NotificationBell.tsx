@@ -21,7 +21,7 @@ type Inbox = Page<Notice> & { unreadCount: number };
 function message(item: Notice) {
   if (item.kind === "application_received") return `${item.candidateName} đã ứng tuyển vị trí ${item.jobTitle}.`;
   if (item.kind === "analysis_completed") return `Đã phân tích CV của ${item.candidateName} cho vị trí ${item.jobTitle}.`;
-  if (item.kind === "analysis_failed") return `Phân tích CV của ${item.candidateName} cho vị trí ${item.jobTitle} gặp lỗi.`;
+  if (item.kind === "analysis_failed") return `CV của ${item.candidateName} cho vị trí ${item.jobTitle} cần xem xét thủ công.`;
   if (item.status === "hired") return `Hồ sơ của bạn được mời phỏng vấn vị trí ${item.jobTitle}.`;
   if (item.status === "rejected") return `Hồ sơ ứng tuyển vị trí ${item.jobTitle} hiện chưa phù hợp.`;
   return `${item.jobTitle} · ${item.status ? statuses[item.status] : "Cập nhật hồ sơ"}`;

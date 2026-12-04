@@ -202,8 +202,11 @@ export function AIVerification({ item, onSaved }: { item: Analysis; onSaved: () 
       {data && (
         <>
           <p className="review-intro">
-            Bạn đang kiểm tra <strong>phiếu sàng lọc của AI</strong>: bằng chứng có đúng nghĩa, mức đáp ứng từng tiêu chí
-            có hợp lý và đề xuất sàng lọc có phù hợp hay chưa. Trạng thái tuyển dụng được cập nhật riêng ở danh sách hồ sơ.
+            {item.status === "failed" ? (
+              <>Đọc CV và yêu cầu tuyển dụng để đánh giá thủ công. Bạn có thể cập nhật tiến độ ở danh sách hồ sơ.</>
+            ) : (
+              <>Đối chiếu <strong>phiếu sàng lọc của AI</strong> với nguồn để kiểm tra mức đáp ứng và đề xuất sàng lọc.</>
+            )}
           </p>
           {savedAt && (
             <p className="review-saved-meta">

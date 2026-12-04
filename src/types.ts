@@ -188,6 +188,7 @@ export type Analysis = {
   screeningSummary: ScreeningSummary | null;
   result: AIResult | null;
   error: string | null;
+  manualReview?: { message: string } | null;
   debugOutput?: string | null;
   model: string;
   promptVersion: string;

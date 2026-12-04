@@ -249,10 +249,28 @@ EvidenceText = Annotated[str, Field(min_length=1, max_length=2000)]
 SkillText = Annotated[str, Field(min_length=1, max_length=120)]
 
 
+class CitationRepair(AIOutput):
+    requirementId: str = Field(min_length=1, max_length=64)
+    evidence: list[EvidenceText] = Field(max_length=3)
+
+
+class VerificationRepair(AIOutput):
+    requirementId: str = Field(min_length=1, max_length=64)
+    missing: list[EvidenceText] = Field(min_length=1, max_length=3)
+
+
+class EvidenceRepair(AIOutput):
+    citations: list[CitationRepair] = Field(max_length=15)
+    verificationDetails: list[VerificationRepair] = Field(max_length=15)
+
+
 class RequirementMatch(AIOutput):
     requirementId: str = Field(min_length=1, max_length=64)
     evidence: list[EvidenceText] = Field(max_length=3)
-    missing: list[EvidenceText] = Field(max_length=3)
+    missing: list[EvidenceText] = Field(max_length=3, description=(
+        "Required and nonempty if status is partial, not_evidenced, or contradicted. "
+        "State what still needs verification even if already mentioned in explanation."
+    ))
     explanation: str = Field(min_length=1, max_length=1000)
     status: Literal["met", "partial", "not_evidenced", "contradicted"]
 

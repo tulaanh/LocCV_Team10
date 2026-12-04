@@ -159,6 +159,39 @@ test('recruiter loading errors remain visible without hiding the CV form', async
   await expect(page.locator('.file-picker').filter({has: page.getByLabel('Nhập CV từ máy tính')})).toBeVisible();
 });
 
+test('an unusable AI response gives the recruiter a manual review with no recommendation', async ({page}) => {
+  await login(page, 'recruiter');
+  const updatedAt = new Date().toISOString();
+  const criteria = [{id: 'REQ-1', text: 'Có kinh nghiệm React'}];
+  const analysis = {id: 'manual-fixture', applicationId: 'application-fixture', cvId: 'cv-fixture',
+    candidateName: 'Ứng viên cần xem', status: 'failed', revision: 1, stale: false, recommendation: null,
+    screeningSummary: null, result: null, criteria, model: 'fixture', promptVersion: 'fixture', updatedAt,
+    error: 'Phản hồi AI không hợp lệ.', manualReview: {message: 'Hãy xem CV gốc và đối chiếu theo yêu cầu tuyển dụng.'}};
+  await page.route('**/api/jobs/frontend-react/analyses?**', route => route.fulfill({json: {
+    items: [analysis], total: 1, page: 1, pageSize: 20, revision: 1,
+    counts: {completed: 0, pending: 0, running: 0, failed: 1}, recommendationCounts: {interview: 0, clarify: 0, hold: 0},
+  }}));
+  await page.route('**/api/jobs/frontend-react/applications?**', route => route.fulfill({json: {
+    total: 1, page: 1, pageSize: 20,
+    items: [{id: analysis.applicationId, candidateName: analysis.candidateName, status: 'received', source: 'website',
+      aiConsent: true, createdAt: updatedAt, cv: {id: analysis.cvId, filename: 'fixture.pdf'}, analysis}],
+  }}));
+  await page.route('**/api/analyses/manual-fixture/verification', route => route.fulfill({json: {
+    cvText: 'React', snapshot: {title: 'Frontend React', requirements: [criteria[0].text]}, review: null,
+  }}));
+  await page.goto('/#/recruiter');
+  await page.locator('.job-selector').getByRole('button', {name: /Lập trình viên Frontend React/}).click();
+  const row = page.getByRole('row', {name: /Ứng viên cần xem.*Cần xem thủ công/});
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText(analysis.error);
+  await page.getByRole('button', {name: 'Xem phiếu sàng lọc'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Phiếu sàng lọc CV'});
+  await expect(dialog.getByRole('heading', {name: 'Cần xem thủ công'})).toBeVisible();
+  await expect(dialog.getByText(criteria[0].text, {exact: true}).filter({visible: true})).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'Tải CV', exact: true})).toBeVisible();
+  await expect(dialog.getByText('ĐỀ XUẤT SÀNG LỌC', {exact: true})).toHaveCount(0);
+});
+
 test('switching back to a job shows cached data while refreshing', async ({page}) => {
   await login(page, 'recruiter');
   await page.goto('/#/recruiter');

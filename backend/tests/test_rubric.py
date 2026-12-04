@@ -73,6 +73,27 @@ def test_requirement_validation_fails_closed(change):
         validate_evidence(result, "Built React apps for one year", {"criteria": rubric()})
 
 
+def test_listing_only_caps_derived_skill_without_lowering_project_evidence():
+    listing = "Kubernetes, MinIO, Docker."
+    project = "Built and deployed a project using Docker."
+    source = f"KỸ NĂNG CỐT LÕI\n- {listing}\nKINH NGHIỆM LÀM VIỆC\n- {project}"
+    criteria, criteria_source = derive_criteria({"skills": ["Kubernetes", "MinIO", "Docker"]})
+    result = result_data()
+    result.interviewQuestions = []
+    result.requirementMatches = [
+        RequirementMatch(requirementId=row["id"], evidence=[quote], missing=[], status="met",
+                         explanation="Appears in the candidate's experience.")
+        for row, quote in zip(criteria, [listing, listing, project], strict=True)
+    ]
+
+    reviewed = validate_evidence(result, source, {"criteria": criteria, "criteriaSource": criteria_source})
+    assert [match.status for match in reviewed.requirementMatches] == ["partial", "partial", "met"]
+    assert "Kubernetes" in reviewed.requirementMatches[0].missing[0]
+    assert "MinIO" in reviewed.summary
+    assert reviewed.requirementMatches[2].evidence == [project]
+    assert result.requirementMatches[0].status == "met"
+
+
 @pytest.mark.parametrize("change", ["unconfirmed", "duplicate", "no_rules"])
 def test_job_rejects_invalid_rubric(job_body, change):
     body = {**job_body, "rubric": rubric(), "rubricConfirmed": True}
