@@ -4,38 +4,33 @@ React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc Nine
 
 Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). Bộ kiểm thử hiện tại đạt 156 ca backend (`pytest`) và 14 ca frontend (`vitest`); chưa có đánh giá độ chính xác AI thật cho prompt `hr-screening-v1`. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend (`Chờ sàng lọc`, `Đang rà soát`, `Hồ sơ tiềm năng`, `Mời phỏng vấn`, `Chưa phù hợp`); AI không tự quyết định trạng thái.
 
-## Chạy trên Windows
+## Chạy local trên Windows
 
-Nếu đã cài đặt, dùng `.\scripts\start_backend.ps1` để chạy backend. Nếu backend đã chạy, lệnh báo địa chỉ để mở và không tạo thêm server trùng cổng. Sau khi sửa mã nguồn hoặc `.env`, dùng `.\scripts\start_backend.ps1 -Restart`. Script tự tìm PID hiện tại, chỉ dừng backend của repository này; không dùng lại PID từ lần chạy cũ. Giữ terminal mở sau khi khởi động.
-
-Yêu cầu Python 3.13 và Node.js 22.12+ (Node 22 được dùng khi deploy). Mở PowerShell tại thư mục repository:
+Cần Python 3.13 và Node.js 22.12 trở lên. Trong PowerShell tại thư mục dự án, cài các thư viện lần đầu.
 
 ```powershell
 python -m venv .venv
-./.venv/Scripts/Activate.ps1
-python -m pip install -r backend/requirements-dev.txt
+.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
 npm ci
-Copy-Item .env.example .env
 ```
 
-Điền các biến Supabase/AI trong `.env`. Hiện hỗ trợ Gemini trực tiếp hoặc NineRouter qua `AI_PROVIDER`. Xem [hướng dẫn dịch vụ và deploy](docs/DEPLOYMENT.md). Không có tài khoản demo hardcode; đăng ký qua Supabase Auth. Không có fallback AI giả khi thiếu key.
+Chạy backend bằng script sau. Script dùng SQLite `loccv.db`, tự áp dụng migration và nạp tin mẫu. Tài khoản local và CV được lưu trong `artifacts/local-data/`.
 
 ```powershell
-python -m alembic upgrade head
-python -m backend.seed
-python -m backend.check_services --setup-storage
-python -m uvicorn backend.main:app --reload --port 8000 --no-access-log
+./scripts/start_backend.ps1
 ```
 
-Terminal thứ hai:
+Mở PowerShell thứ hai và chạy giao diện.
 
 ```powershell
 npm run dev
 ```
 
-Mở `http://127.0.0.1:5173`. Swagger: `http://127.0.0.1:8000/docs`. Nếu chưa có credentials, vẫn có thể xem/tìm tin seed bằng SQLite local; đăng nhập, lưu file và AI sẽ báo chưa cấu hình. Production bắt buộc PostgreSQL và các biến dịch vụ.
+Mở http://127.0.0.1:5173, chọn **Đăng ký** và tạo tài khoản ứng viên hoặc nhà tuyển dụng để thử. Tài khoản được lưu trên máy và có thể dùng lại sau khi khởi động lại. Chế độ này không cần Supabase và chỉ dành cho máy local. Không dùng CV thật cho dữ liệu thử.
 
-Trên macOS/Linux, dùng `source .venv/bin/activate` thay cho Activate.ps1. Các lệnh sau khi activate giữ nguyên.
+Nếu backend đã chạy trước khi cập nhật mã, dùng `./scripts/start_backend.ps1 -Restart`. Khi chạy local thủ công, đặt `APP_ENV=development`, `LOCCV_LOCAL_MODE=true`, `DATABASE_URL=sqlite:///./loccv.db` và chỉ bind backend vào `127.0.0.1`.
+
+Gemini và Jina là các dịch vụ tùy chọn, cần mạng và khóa riêng trong `.env`. Khi chưa cấu hình, ứng tuyển thủ công và xếp hạng gợi ý dựa trên thông tin hồ sơ vẫn hoạt động. Production tiếp tục dùng PostgreSQL, Supabase Auth và Storage theo [hướng dẫn triển khai](docs/DEPLOYMENT.md).
 
 ## Chức năng
 
@@ -45,7 +40,7 @@ Phiên bản hiện hành dùng prompt `hr-screening-v1`. Trong form Đăng/Sử
 
 Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người trong `artifacts/benchmark-v1`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, MAE cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo AI thật cho `hr-screening-v1`; điểm trong báo cáo 11/11 thuộc bản cũ.
 
-- Ứng viên: đăng ký/đăng nhập, hồ sơ, thư viện CV, tìm/lưu việc, ứng tuyển (cho phép nộp lại nhiều lần/nhiều CV cho cùng một tin), rút hồ sơ đã nộp (`DELETE /api/applications/{id}`), theo dõi trạng thái và nhận thông báo.
+- Ứng viên: đăng ký/đăng nhập, hồ sơ nghề nghiệp, tìm/lưu việc, ứng tuyển (cho phép nộp lại nhiều lần/nhiều CV cho cùng một tin), rút hồ sơ đã nộp (`DELETE /api/applications/{id}`), theo dõi trạng thái và nhận thông báo.
 - Career Lab: nhập kỹ năng để xem tỷ lệ khớp và kỹ năng còn thiếu ở từng tin, hỗ trợ tên tương đương như JS/JavaScript, TS/TypeScript, ReactJS/React. Đây là đối chiếu từ khóa, không phải điểm AI; không lưu kỹ năng nhập vào tài khoản.
 - Chọn tối đa 3 việc làm để so sánh lương, địa điểm, kinh nghiệm, thời gian làm việc và kỹ năng; giữ lựa chọn khi tìm kiếm/chuyển trang trong danh sách hiện tại.
 - Nhà tuyển dụng: doanh nghiệp, tạo/sửa/đóng tin, gợi ý kỹ năng/tiêu chí và tạo JD nháp, nhận hồ sơ, nhập tối đa 10 CV mỗi đợt hoặc nhập CV văn bản, lọc/tìm kiếm bảng kết quả AI (`Đề xuất phỏng vấn` / `Cân nhắc · Cần làm rõ` / `Chưa phù hợp hiện tại` / `Chờ xử lý / Lỗi` và theo từ khóa), xem giải thích kèm bằng chứng, cập nhật trạng thái và xuất CSV.
@@ -111,13 +106,13 @@ Phần đối chiếu gồm ba bước: đọc nguồn/bằng chứng, chọn nh
 
 ## Hồ sơ và trải nghiệm sử dụng
 
-Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, thư viện CV và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực, giới thiệu và CV; hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp, không hiển thị thư viện CV ứng viên. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích phân loại tất định Bắt buộc / Ưu tiên kèm ví dụ minh họa. Migration hiện hành: `20261130_skill_suggestions`; chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart` sau cập nhật.
+Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, phần lấy kỹ năng và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực và giới thiệu. Hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích phân loại tất định Bắt buộc / Ưu tiên kèm ví dụ minh họa. Migration hiện hành: `20261130_skill_suggestions`; chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart` sau cập nhật.
 
 ## Tối ưu tải dữ liệu và nộp CV
 
 Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET công khai được gộp khi trùng và làm mới sau 15 giây. Khi quay lại danh sách hoặc chi tiết tin, dữ liệu công khai đã tải gần đây có thể hiển thị tối đa 60 giây trong lúc làm mới. Thao tác ghi thành công xóa bộ nhớ đệm công khai. Trang chi tiết tải tin cùng các tin liên quan trong một yêu cầu và ưu tiên tin đang mở của cùng doanh nghiệp. Dữ liệu tổng quan, hồ sơ và kết quả phân tích vừa tải có thể hiển thị từ bộ nhớ đệm trong 15 giây khi nhà tuyển dụng chuyển giữa các tin và các tab của LOCCV. Bộ nhớ đệm riêng tư gắn với tài khoản đăng nhập hiện tại và được xóa khi đổi tài khoản hoặc khi thao tác làm thay đổi dữ liệu. Backend tải doanh nghiệp và kết quả phân tích theo lô, phân trang bảng xếp hạng bằng SQL; dùng chung HTTP connection pool cho Auth/Storage và gzip cho phản hồi lớn. Mỗi yêu cầu riêng tư vẫn xác minh token. Dashboard dùng endpoint tổng quan gộp và polling không chồng, dừng tải khi tab ẩn, cập nhật nhanh khi có AI đang xử lý.
 
-Ứng viên có thể chọn Dùng CV đã lưu trong form ứng tuyển để bỏ qua tải/đọc lại file; file mới vẫn được kiểm tra đầy đủ. Form hiển thị đang tải/đọc CV hoặc đang gửi hồ sơ thay vì phần trăm tiến độ giả. PDF scan vẫn cần OCR, thời gian còn phụ thuộc file, mạng và dịch vụ bên ngoài. Tiêu chí rubric trong JD được thu gọn mặc định, mở Cách hồ sơ được đánh giá để xem chi tiết.
+Ứng viên tải tệp hoặc nhập nội dung CV khi ứng tuyển. Hồ sơ nghề nghiệp có thể đọc tệp CV để gợi ý kỹ năng mà không lưu tệp. Form hiển thị đang tải/đọc CV hoặc đang gửi hồ sơ thay vì phần trăm tiến độ giả. PDF scan vẫn cần OCR, thời gian còn phụ thuộc file, mạng và dịch vụ bên ngoài. Tiêu chí rubric trong JD được thu gọn mặc định, mở Cách hồ sơ được đánh giá để xem chi tiết.
 
 Đo truy vấn với `python -m scripts.measure_queries` trên SQLite giả lập 20 bản ghi: việc làm 22 → 3 SELECT, hồ sơ 65 → 8 SELECT. Đây là số lượt truy vấn, không phải tỷ lệ tăng tốc thực tế; số đo thời gian cục bộ/mạng biến động và không bảo đảm độ trễ production.
 

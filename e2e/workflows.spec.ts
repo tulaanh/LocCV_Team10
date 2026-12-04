@@ -83,7 +83,7 @@ test('comparison selection survives search filters on desktop', async ({page}) =
   await expect(page.getByLabel('Danh sách so sánh')).toHaveCount(0);
 });
 
-async function login(page: Page, role: 'candidate' | 'recruiter') {
+async function login(page: Page, role: 'candidate' | 'recruiter', keepOnboarding = false) {
   await page.route('https://supabase.test/auth/v1/**', async route => {
     const request = route.request();
     if (request.url().includes('/token')) {
@@ -97,7 +97,55 @@ async function login(page: Page, role: 'candidate' | 'recruiter') {
   await page.getByLabel('Mật khẩu', {exact: true}).fill('SyntheticPassword123!');
   await page.getByRole('button', {name: 'Đăng nhập', exact: true}).click();
   await expect(page.getByRole('button', {name: /^Thông báo,/})).toBeVisible();
+  if (role === 'candidate' && !keepOnboarding) {
+    const onboarding = page.getByRole('region', {name: 'Cá nhân hoá gợi ý việc làm'});
+    if (await onboarding.isVisible()) await page.getByRole('button', {name: 'Để sau'}).click();
+  }
 }
+
+test('login explains when the authentication service cannot be reached', async ({page}) => {
+  await page.route('https://supabase.test/auth/v1/token**', route => route.abort('failed'));
+  await page.goto('/#/login');
+  await page.getByLabel('Email', {exact: true}).fill('candidate@example.invalid');
+  await page.getByLabel('Mật khẩu', {exact: true}).fill('SyntheticPassword123!');
+  await page.getByRole('button', {name: 'Đăng nhập', exact: true}).click();
+  await expect(page.getByRole('alert')).toContainText('Không kết nối được dịch vụ đăng nhập');
+});
+
+test('new candidate can complete onboarding and receive personalized jobs', async ({page}) => {
+  await login(page, 'candidate', true);
+  const onboarding = page.getByRole('region', {name: 'Cá nhân hoá gợi ý việc làm'});
+  await expect(onboarding).toBeVisible();
+  await expect(onboarding.getByRole('heading', {name: 'Bạn đang ở giai đoạn nào của sự nghiệp?'})).toBeVisible();
+  await onboarding.getByText('Người đi làm', {exact: true}).click();
+  await onboarding.getByRole('button', {name: /Tiếp tục/}).click();
+  await expect(onboarding.getByRole('heading', {name: 'Bạn đang tìm kiếm vị trí công việc nào?'})).toBeVisible();
+  await onboarding.getByText('Frontend React', {exact: true}).click();
+  await onboarding.getByRole('button', {name: /Tiếp tục/}).click();
+  await expect(onboarding.getByRole('heading', {name: 'Đâu là địa điểm làm việc mong muốn của bạn?'})).toBeVisible();
+  await onboarding.getByText('Hà Nội', {exact: true}).click();
+  await onboarding.getByRole('button', {name: /Tiếp tục/}).click();
+  await expect(onboarding.getByRole('heading', {name: 'Đâu là loại hình làm việc phù hợp với bạn?'})).toBeVisible();
+  await onboarding.getByText('Làm tại nhà', {exact: true}).click();
+  await onboarding.getByRole('button', {name: /Tiếp tục/}).click();
+  await expect(onboarding.getByRole('heading', {name: 'Bạn đã có kinh nghiệm ở các vị trí này chưa?'})).toBeVisible();
+  await expect(onboarding.getByRole('button', {name: /Tiếp tục/})).toBeDisabled();
+  await onboarding.getByLabel(/Tên công việc/).fill('Frontend React');
+  await onboarding.getByRole('combobox', {name: /Kinh nghiệm/}).selectOption('2 năm');
+  await onboarding.getByRole('button', {name: /Thêm kinh nghiệm/}).click();
+  await onboarding.getByLabel(/Tên công việc/).last().fill('Thiết kế giao diện');
+  await onboarding.getByRole('button', {name: /Tiếp tục/}).click();
+  await expect(onboarding.getByRole('heading', {name: 'Kỹ năng và mức lương mong muốn của bạn?'})).toBeVisible();
+  await onboarding.getByRole('textbox', {name: /Kỹ năng của bạn/}).fill('React, TypeScript');
+  await onboarding.getByLabel('Tổng số năm kinh nghiệm').fill('2');
+  await onboarding.getByRole('button', {name: /Hoàn thành/}).click();
+  await expect(onboarding).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Việc làm dành cho bạn'})).toBeVisible();
+  const result = await page.request.get('/api/me/career-profile', {headers: {Authorization: 'Bearer candidate'}});
+  expect(await result.json()).toMatchObject({targetRole: 'Frontend React', skills: ['react', 'typescript'], location: 'Hà Nội', workMode: 'remote', experienceYears: 2, experience: 'Frontend React · 2 năm\nThiết kế giao diện'});
+  await page.reload();
+  await expect(onboarding).toHaveCount(0);
+});
 
 test('mobile menu supports keyboard navigation and restores focus on Escape', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
@@ -642,11 +690,14 @@ test('mobile recruiter sees paused AI and its shared quota', async ({page}) => {
   await page.screenshot({path: 'artifacts/recruiter-mobile.png', fullPage: true});
 });
 
-test('candidate can upload a PDF consisting only of an image', async ({page}) => {
+test('candidate can preview skills from an image-only PDF', async ({page}) => {
   await login(page, 'candidate');
-  await page.goto('/#/profile');
-  await page.getByLabel('Tải thêm CV', {exact: false}).setInputFiles(path.resolve('artifacts/fixtures/scanned.pdf'));
-  await expect(page.locator('.cv-library').getByText('scanned.pdf', {exact: true})).toBeVisible({timeout: 30_000});
+  await page.goto('/#/profile/career');
+  const panel = page.locator('.career-profile');
+  await panel.locator('summary').filter({hasText: 'Lấy kỹ năng từ CV'}).click();
+  await panel.getByLabel('Chọn tệp CV để lấy kỹ năng').setInputFiles(path.resolve('artifacts/fixtures/scanned.pdf'));
+  await panel.getByRole('button', {name: 'Lấy kỹ năng từ CV'}).click();
+  await expect(panel.getByRole('checkbox', {name: 'React', exact: true})).toBeChecked({timeout: 30_000});
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -778,7 +829,7 @@ test('recruiter profile manages a complete public company without candidate CV c
   await expect(page.getByRole('link', {name: 'Truy cập website ↗', exact: true})).toHaveAttribute('href', 'https://studio.example');
 });
 
-test('candidate profile persists professional fields and hides single-page pagination', async ({page}) => {
+test('candidate profile persists professional fields without a CV library', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await login(page, 'candidate');
   await page.getByRole('link', {name: 'Hồ sơ tài khoản', exact: true}).click();
@@ -789,27 +840,11 @@ test('candidate profile persists professional fields and hides single-page pagin
   await expect(page.getByRole('status')).toContainText('Đã cập nhật hồ sơ.');
   await page.reload();
   await expect(page.getByLabel('Vị trí mong muốn / chuyên môn', {exact: true})).toHaveValue('Frontend Developer · React');
-  await expect(page.getByLabel('Tải thêm CV', {exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Hồ sơ nghề nghiệp', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: /Thư viện CV/})).toHaveCount(0);
   await expect(page.getByRole('navigation', {name: 'Phân trang', exact: true})).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path: 'artifacts/candidate-account-professional.png', fullPage: true});
-});
-
-test('CV library pagination appears only for multiple pages and switches correctly', async ({page}) => {
-  await login(page, 'candidate');
-  await page.route('**/api/cvs?**', route => {
-    const pageNumber = Number(new URL(route.request().url()).searchParams.get('page') || 1);
-    const items = Array.from({length: pageNumber === 1 ? 20 : 1}, (_, i) => ({id: `cv-${pageNumber}-${i}`, filename: `Fixture-${pageNumber}-${i}.docx`, createdAt: '2026-11-12T00:00:00Z'}));
-    return route.fulfill({json: {items, total: 21, page: pageNumber, pageSize: 20}});
-  });
-  await page.goto('/#/profile');
-  const pager = page.getByRole('navigation', {name: 'Phân trang', exact: true});
-  await expect(pager).toContainText('1–20 / 21 kết quả');
-  await pager.getByRole('button', {name: 'Trang sau', exact: true}).click();
-  await expect(pager).toContainText('21–21 / 21 kết quả');
-  await expect(page.locator('.cv-library li')).toHaveCount(1);
-  await pager.getByRole('button', {name: 'Trang trước', exact: true}).click();
-  await expect(page.locator('.cv-library li')).toHaveCount(20);
 });
 
 test('public jobs load without waiting for auth configuration and reuse public reads', async ({page}) => {
@@ -830,23 +865,19 @@ test('public jobs load without waiting for auth configuration and reuse public r
   } finally { release(); }
 });
 
-test('candidate can submit a saved CV without uploading or extracting it again', async ({page}) => {
+test('application form offers file and text CV entry without a library read', async ({page}) => {
   await login(page, 'candidate');
-  const created = await page.request.post('/api/cvs/text', {headers: {Authorization: 'Bearer candidate'}, data: {text: 'Synthetic candidate with SEO content marketing experience and campaign projects.'}});
-  expect(created.status()).toBe(201);
-  const document = await created.json();
-  let uploads = 0;
-  page.on('request', request => { if (request.method() === 'POST' && /\/api\/cvs(?:\/text)?$/.test(request.url())) uploads++; });
+  const libraryReads: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/cvs') libraryReads.push(request.url());
+  });
   await page.goto('/#/jobs/marketing-tong-hop');
   await page.getByRole('button', {name: 'Ứng tuyển ngay', exact: true}).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio', {name: 'Dùng CV đã lưu', exact: true}).check();
-  await dialog.getByRole('combobox', {name: 'CV trong thư viện', exact: true}).click();
-  await page.getByRole('option', {name: document.filename, exact: true}).first().click();
-  await dialog.getByRole('checkbox', {name: /Tôi đồng ý gửi CV/}).check();
-  await dialog.getByRole('button', {name: 'Nộp hồ sơ ứng tuyển', exact: true}).click();
-  await expect(page.getByRole('heading', {name: 'Đã gửi hồ sơ ứng tuyển', exact: true})).toBeVisible();
-  expect(uploads).toBe(0);
+  await expect(dialog.getByRole('radio', {name: 'Tải file CV', exact: true})).toBeChecked();
+  await expect(dialog.getByRole('radio', {name: 'Nhập nội dung CV', exact: true})).toBeVisible();
+  await expect(dialog.getByRole('radio', {name: 'Dùng CV đã lưu', exact: true})).toHaveCount(0);
+  expect(libraryReads).toHaveLength(0);
 });
 
 test('rubric details are collapsed on the public JD but remain available', async ({page}) => {
@@ -974,12 +1005,17 @@ test('recruiter opens a new application from the notification bell', async ({pag
 test('candidate completes a career profile and hides or restores a personalized recommendation', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await login(page, 'candidate');
-  const cv = await page.request.post('/api/cvs/text', {
-    headers: {Authorization: 'Bearer candidate'},
-    data: {text: 'CV thử nghiệm kỹ năng ReactJS, TypeScript và Python trong dự án giao diện.'},
+  const title = 'Frontend React · Kiểm thử gợi ý';
+  const created = await page.request.post('/api/jobs', {
+    headers: {Authorization: 'Bearer recruiter'},
+    data: {
+      title, category: 'Công nghệ thông tin', location: 'Hà Nội', salary: 'Thỏa thuận',
+      description: ['Phát triển giao diện web với React.'],
+      requirements: ['Sử dụng React và TypeScript.'],
+      skills: ['React', 'TypeScript'],
+    },
   });
-  expect(cv.status()).toBe(201);
-  const {id: cvId} = await cv.json();
+  expect(created.status()).toBe(201);
   await page.goto('/#/');
   await page.getByRole('link', {name: 'Dành cho bạn', exact: true}).click();
   await page.getByRole('link', {name: /Bổ sung hồ sơ|Cập nhật hồ sơ/}).click();
@@ -987,7 +1023,8 @@ test('candidate completes a career profile and hides or restores a personalized 
   await expect(panel.getByRole('heading', {name: 'Hồ sơ nghề nghiệp'})).toBeVisible();
   await panel.getByLabel('Vị trí mong muốn').fill('Frontend Developer');
   await panel.getByRole('combobox', {name: /^Ngành quan tâm/}).selectOption('Công nghệ thông tin');
-  await panel.getByRole('combobox', {name: /^CV để lấy kỹ năng/}).selectOption(cvId);
+  await panel.locator('summary').filter({hasText: 'Lấy kỹ năng từ CV'}).click();
+  await panel.getByLabel('Chọn tệp CV để lấy kỹ năng').setInputFiles(path.resolve('artifacts/fixtures/career-profile.docx'));
   await panel.getByRole('button', {name: 'Lấy kỹ năng từ CV'}).click();
   await panel.getByRole('checkbox', {name: 'Python', exact: true}).uncheck();
   await panel.getByRole('button', {name: 'Thêm kỹ năng đã chọn'}).click();
@@ -997,11 +1034,8 @@ test('candidate completes a career profile and hides or restores a personalized 
   await expect(panel.getByText('Đã lưu hồ sơ nghề nghiệp.')).toBeVisible();
   await panel.getByRole('link', {name: 'Xem việc dành cho bạn'}).click();
   const feed = page.locator('.recommendation-feed');
-  const matching = feed.locator('article').filter({hasText: 'kỹ năng được liệt kê'}).first();
-  await expect(matching.getByText('độ phủ kỹ năng')).toBeVisible();
-  const title = await matching.getByRole('heading').textContent();
-  if (!title) throw new Error('Missing recommended job title');
   const card = feed.locator('article').filter({has: page.getByRole('heading', {name: title, exact: true})});
+  await expect(card.getByText('độ phủ kỹ năng')).toBeVisible();
   await card.getByRole('button', {name: `Ẩn gợi ý ${title}`, exact: true}).click();
   await expect(card).toHaveCount(0);
   await feed.getByRole('button', {name: 'Hoàn tác'}).click();

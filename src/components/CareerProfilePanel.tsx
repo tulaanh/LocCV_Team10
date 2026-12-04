@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, json } from "../lib/api";
-import { categories, lines, workModes } from "../lib/format";
+import { categories, lines, validateCV, workModes } from "../lib/format";
 import { normalizeSkill } from "../lib/skills";
-import type { CareerProfile, CV, WorkMode } from "../types";
+import type { CareerProfile, WorkMode } from "../types";
 import { ErrorNotice, Loading } from "./Common";
+import { FilePicker } from "./FilePicker";
 
-export function CareerProfilePanel({ cvs, recommendationsEnabled }: { cvs: CV[]; recommendationsEnabled: boolean }) {
+export function CareerProfilePanel({ recommendationsEnabled }: { recommendationsEnabled: boolean }) {
   const [draft, setDraft] = useState<CareerProfile | null>(null);
   const [skillInput, setSkillInput] = useState("");
-  const [cvId, setCVId] = useState("");
+  const [cvFile, setCVFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -63,13 +64,18 @@ export function CareerProfilePanel({ cvs, recommendationsEnabled }: { cvs: CV[];
   }
 
   async function getPreview() {
+    if (!cvFile) return;
+    const invalid = validateCV(cvFile);
+    if (invalid) { setError(invalid); return; }
     setBusy(true);
     setError("");
     setMessage("");
     setPreview(null);
     setSelected([]);
     try {
-      const result = await api<{ skills: string[] }>("/me/career-profile/cv-preview", json("POST", { cvId }));
+      const form = new FormData();
+      form.append("file", cvFile);
+      const result = await api<{ skills: string[] }>("/me/career-profile/cv-preview", { method: "POST", body: form });
       setPreview(result.skills);
       setSelected(result.skills);
     } catch (reason) {
@@ -113,15 +119,17 @@ export function CareerProfilePanel({ cvs, recommendationsEnabled }: { cvs: CV[];
           }} placeholder="Ví dụ: React, TypeScript, Figma" />
           <small>Phân cách kỹ năng bằng dấu phẩy hoặc xuống dòng.</small>
         </label>
-        <div className="career-cv">
-          <label>CV để lấy kỹ năng<select value={cvs.some(cv => cv.id === cvId) ? cvId : ""} disabled={busy}
-            onChange={event => { setCVId(event.target.value); setPreview(null); }}>
-            <option value="">Chọn CV trong thư viện</option>
-            {cvs.map(cv => <option key={cv.id} value={cv.id}>{cv.filename}</option>)}
-          </select></label>
-          <button className="secondary" type="button" disabled={busy || !cvs.some(cv => cv.id === cvId)}
-            onClick={() => void getPreview()}>Lấy kỹ năng từ CV</button>
-        </div>
+        <details className="career-more">
+          <summary>Lấy kỹ năng từ CV</summary>
+          <div className="stack-form">
+            <p className="muted">Tệp chỉ được đọc để tìm kỹ năng. Bạn chọn kỹ năng muốn đưa vào hồ sơ.</p>
+            <FilePicker label="Chọn tệp CV để lấy kỹ năng" disabled={busy} onFiles={files => {
+              setCVFile(files[0] ?? null); setPreview(null); setSelected([]); setError("");
+            }} />
+            <button className="secondary" type="button" disabled={busy || !cvFile}
+              onClick={() => void getPreview()}>Lấy kỹ năng từ CV</button>
+          </div>
+        </details>
         {preview && (preview.length ?
           <fieldset className="career-preview">
             <legend>Duyệt kỹ năng tìm thấy trong CV</legend>

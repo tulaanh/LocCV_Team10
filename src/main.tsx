@@ -5,11 +5,14 @@ import { Header, ErrorNotice, Loading, Logo, PageNotice } from "./components/Com
 import { JobDetail } from "./JobDetail";
 import { JobsPage } from "./pages/JobsPage";
 import { RecruiterCache } from "./lib/recruiterCache";
+import { CareerOnboarding } from "./components/CareerOnboarding";
 import "./style.css";
 import "./workspace.css";
 import "./discovery.css";
 import "./refinement.css";
 import "./interface.css";
+import "./onboarding.css";
+import "./theme.css";
 
 const AuthPage = lazy(() => import("./pages/AuthPage").then(module => ({ default: module.AuthPage })));
 const HistoryPage = lazy(() => import("./pages/AccountPages").then(module => ({ default: module.HistoryPage })));
@@ -19,7 +22,7 @@ const AIGuidePage = lazy(() => import("./pages/AIGuidePage").then(module => ({ d
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
-  const { user, loading, error, aiService, recommendationsEnabled } = useAuth();
+  const { user, loading, error, aiService, recommendationsEnabled, refresh } = useAuth();
   const recruiterCache = useMemo(() => new RecruiterCache(), [user?.id, user?.role]);
   useEffect(() => {
     const changed = () => {
@@ -117,8 +120,7 @@ function App() {
             tự quyết định tuyển dụng.
           </p>
           <p>
-            Bạn có thể xóa CV chưa ứng tuyển trong hồ sơ tài khoản. Với hồ sơ đã
-            gửi hoặc yêu cầu xóa tài khoản, liên hệ đơn vị vận hành website.
+            Bạn có thể xem lại CV đã gửi trong từng hồ sơ ứng tuyển. Để yêu cầu xóa dữ liệu hoặc tài khoản, liên hệ đơn vị vận hành website.
           </p>
         </article>
       </main>
@@ -128,6 +130,7 @@ function App() {
   return (
     <>
       <Header path={path} />
+      {user?.role === "candidate" && user.careerOnboardingPending && <CareerOnboarding key={user.id} refresh={refresh} />}
       <div className="route-content" id="main-content" tabIndex={-1}>
         {error && <div className="container"><ErrorNotice message={error} /></div>}
         <Suspense fallback={<Loading />}>{content}</Suspense>

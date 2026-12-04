@@ -1,0 +1,920 @@
+/* ==========================================================================
+   LOCCV Visual Refresh — Botanical Editorial Slate & Emerald Theme + Motion
+   ========================================================================== */
+
+:root {
+  /* Core ink & surface hierarchy */
+  --ink: #112922;
+  --ink-2: #244037;
+  --muted: #4b655c;
+  --subtle: #667f76;
+
+  /* Brand emerald, deep pine & warm amber dot accent */
+  --green: #087450;
+  --green-hover: #065d40;
+  --green-active: #054932;
+  --forest: #0d3328;
+  --forest-mid: #124939;
+  --lime: #b9f0c2;
+  --amber: #d98a1e;
+  --amber-tint: #fef5e7;
+
+  /* Neutral botanical canvas & borders */
+  --paper: #f4f7f5;
+  --surface: #ffffff;
+  --surface-soft: #fafcfa;
+  --tint: #e7f4ec;
+  --tint-strong: #d4ecde;
+  --line: #dbe4de;
+  --field-line: #afc2b7;
+
+  /* Semantic feedback */
+  --danger: #ae332a;
+  --danger-tint: #fef1f0;
+  --danger-line: #ebbcb8;
+  --warning: #804d0a;
+  --warning-tint: #fff6e4;
+  --warning-line: #ecd3a1;
+  --focus: #c26c12;
+
+  /* Tinted elevation */
+  --shadow-xs: 0 1px 2px rgba(13, 51, 40, 0.04);
+  --shadow-sm: 0 4px 12px -2px rgba(13, 51, 40, 0.06), 0 1px 3px rgba(13, 51, 40, 0.04);
+  --shadow-md: 0 12px 28px -6px rgba(13, 51, 40, 0.11), 0 4px 10px -2px rgba(13, 51, 40, 0.05);
+  --shadow-lg: 0 24px 56px -12px rgba(9, 34, 27, 0.24), 0 8px 20px -4px rgba(9, 34, 27, 0.12);
+
+  /* Motion timings */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+}
+
+/* Base atmosphere & typography polish */
+body {
+  background:
+    radial-gradient(ellipse 85% 440px at 50% 0%, rgba(8, 116, 80, 0.055), transparent 72%),
+    var(--paper);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.logo {
+  letter-spacing: -0.045em;
+  color: var(--forest);
+}
+.logo span { color: var(--green); }
+.logo i { color: var(--amber); }
+
+/* Smooth entrance without trapping fixed modals inside a main stacking context */
+.jobs-page .hero-content,
+.jobs-page .jobs-section > .container,
+.detail-page .detail-wrap,
+.workspace > .workspace-heading,
+.auth-layout {
+  animation: loccv-route-fade 200ms var(--ease-out) backwards;
+}
+
+/* ==========================================================================
+   Sticky Frosted Topbar & Navigation
+   ========================================================================== */
+.topbar {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 10px rgba(13, 51, 40, 0.04);
+}
+
+.brand-link {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.brand-link:hover { opacity: 0.88; }
+
+.topbar .primary-nav > a,
+.topbar .mobile-logout {
+  border-bottom: 0;
+  border-radius: 10px;
+  padding: 9px 14px;
+  color: var(--muted);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.topbar .primary-nav > a[aria-current="page"],
+.topbar .primary-nav > a:hover,
+.topbar .mobile-logout:hover {
+  background: var(--tint);
+  color: var(--green);
+}
+
+.topbar .primary-nav > a[aria-current="page"] {
+  box-shadow: inset 0 0 0 1px rgba(8, 116, 80, 0.16);
+}
+
+.topbar .account > :is(a, button) {
+  border-radius: 10px;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.topbar .account > a.account-register:last-child:not(.account-name) {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+  padding-inline: 16px;
+  box-shadow: 0 2px 6px rgba(8, 116, 80, 0.22);
+}
+
+.topbar .account > a.account-register:hover {
+  background: var(--green-hover);
+  box-shadow: 0 6px 14px -2px rgba(8, 116, 80, 0.32);
+  transform: translateY(-1px);
+}
+
+.notification-count {
+  top: 2px;
+  right: 2px;
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+@media (max-width: 860px) {
+  .topbar .primary-nav[data-open="true"] {
+    box-shadow: var(--shadow-md);
+    border-color: var(--line);
+    animation: loccv-menu-enter 180ms var(--ease-out) both;
+  }
+}
+
+/* ==========================================================================
+   Buttons & Interactive Controls
+   ========================================================================== */
+.primary,
+.secondary,
+.danger-primary,
+.danger-secondary,
+.save-job {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.primary,
+.primary:visited {
+  background: var(--green);
+  color: var(--surface);
+  box-shadow: 0 2px 6px rgba(8, 116, 80, 0.2);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--green-hover);
+  box-shadow: 0 6px 16px -2px rgba(8, 116, 80, 0.3);
+  transform: translateY(-1px);
+}
+
+.secondary,
+.save-job {
+  background: var(--surface);
+  border-color: var(--field-line);
+  color: var(--green);
+  box-shadow: var(--shadow-xs);
+}
+
+.secondary:hover:not(:disabled),
+.save-job:hover:not(:disabled),
+.save-job[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: #84b89c;
+  transform: translateY(-1px);
+}
+
+.danger-primary {
+  background: var(--danger);
+  border-color: var(--danger);
+  box-shadow: 0 2px 6px rgba(174, 51, 42, 0.2);
+}
+
+.danger-primary:hover:not(:disabled) {
+  background: #932720;
+  transform: translateY(-1px);
+}
+
+.danger-secondary {
+  background: var(--danger-tint);
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+
+.danger-secondary:hover:not(:disabled) {
+  background: #fbe1df;
+  border-color: #df9a94;
+  transform: translateY(-1px);
+}
+
+.primary:active:not(:disabled),
+.secondary:active:not(:disabled),
+.danger-primary:active:not(:disabled),
+.danger-secondary:active:not(:disabled),
+.save-job:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.text-button {
+  color: var(--green);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.text-button:hover:not(:disabled) { color: var(--green-hover); }
+
+/* ==========================================================================
+   Hero Banners & Searchbar
+   ========================================================================== */
+.hero-content,
+.auth-intro,
+.ai-guide .guide-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--radius-panel) + 2px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(circle at 88% 16%, rgba(185, 240, 194, 0.16), transparent 44%),
+    radial-gradient(circle at 12% 92%, rgba(217, 138, 30, 0.11), transparent 42%),
+    linear-gradient(135deg, #0b2c23 0%, #104033 55%, #125642 100%);
+  color: #ffffff;
+  box-shadow: var(--shadow-md);
+}
+
+.hero-content::before,
+.auth-intro::before,
+.ai-guide .guide-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(185, 240, 194, 0.13) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(135deg, transparent 20%, rgba(0, 0, 0, 0.85));
+  -webkit-mask-image: linear-gradient(135deg, transparent 20%, rgba(0, 0, 0, 0.85));
+}
+
+.hero-content > *,
+.auth-intro > *,
+.ai-guide .guide-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.jobs-page .hero-copy p,
+.auth-intro p,
+.ai-guide .guide-hero p {
+  color: #def0e5;
+}
+
+.hero-link {
+  border: 1px solid rgba(185, 240, 194, 0.34);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 8px 14px;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.hero-link span {
+  display: inline-block;
+  margin-left: 4px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.hero-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(185, 240, 194, 0.62);
+  transform: translateY(-1px);
+}
+
+.hero-link:hover span {
+  transform: translate(2px, -2px);
+}
+
+.jobs-page .searchbar {
+  margin-top: 26px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 14px 34px -8px rgba(6, 30, 23, 0.34);
+}
+
+.jobs-page .searchbar :is(input, .choice-trigger) {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.jobs-page .searchbar :is(input, .choice-trigger):hover {
+  border-color: #7ca490;
+}
+
+.jobs-page .searchbar :is(input, .choice-trigger):focus {
+  background: var(--surface);
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(8, 116, 80, 0.12);
+}
+
+.jobs-page .searchbar .primary span {
+  display: inline-block;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.jobs-page .searchbar .primary:hover span {
+  transform: translate(2px, -2px);
+}
+
+/* ==========================================================================
+   Surfaces, Cards, Filters & Discovery Grid
+   ========================================================================== */
+.panel,
+.detail-card,
+.job-filters .filter-row,
+.job-filters .skill-explorer,
+.recruitment-overview {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.job-filters .chips button {
+  background: var(--paper);
+  color: var(--ink-2);
+  border: 1px solid transparent;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.job-filters .chips button:hover {
+  background: var(--tint);
+  border-color: var(--tint-strong);
+  color: var(--green);
+}
+
+.job-filters .chips button.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+  font-weight: 650;
+  box-shadow: 0 3px 10px -2px rgba(8, 116, 80, 0.28);
+}
+
+.discovery-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+  animation: loccv-card-reveal 260ms var(--ease-out) backwards;
+}
+
+.job-grid .discovery-card:nth-child(2) { animation-delay: 25ms; }
+.job-grid .discovery-card:nth-child(3) { animation-delay: 50ms; }
+.job-grid .discovery-card:nth-child(4) { animation-delay: 75ms; }
+.job-grid .discovery-card:nth-child(5) { animation-delay: 100ms; }
+.job-grid .discovery-card:nth-child(6) { animation-delay: 125ms; }
+.job-grid .discovery-card:nth-child(n+7) { animation-delay: 145ms; }
+
+.discovery-card:hover {
+  border-color: #8cc4a7;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.discovery-card:has(.compare-choice input:checked) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green), var(--shadow-sm);
+}
+
+.job-feed .job-card {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.job-feed .job-card:hover {
+  background: var(--surface-soft);
+}
+
+.company-mark {
+  box-shadow: inset 0 0 0 1px rgba(8, 116, 80, 0.12);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.discovery-card:hover .company-mark {
+  transform: scale(1.04);
+}
+
+.job-arrow {
+  transition: transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.job-card:hover .job-arrow {
+  color: var(--green);
+  transform: translate(3px, -3px);
+}
+
+.job-meta span {
+  background: #eff4f1;
+  color: var(--ink-2);
+}
+
+.job-meta span:first-child {
+  background: var(--tint);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.job-skills span {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.job-status[data-open="true"]::before {
+  animation: loccv-status-pulse 2.6s ease-in-out infinite;
+}
+
+.compare-choice {
+  background: var(--surface-soft);
+  border-top-color: var(--line);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.compare-choice:hover:not(:has(input:disabled)) {
+  background: #f0f6f2;
+}
+
+.related-job {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.related-job:hover {
+  border-color: #8cc4a7;
+  background: var(--surface-soft);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   Floating Compare Tray, Modals, Menus & Toasts
+   ========================================================================== */
+.compare-tray {
+  border: 1px solid rgba(185, 240, 194, 0.22);
+  background: linear-gradient(135deg, #0d3328 0%, #124939 100%);
+  box-shadow: var(--shadow-lg);
+  animation: loccv-tray-slide 240ms var(--ease-out) both;
+}
+
+.compare-selected button {
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.compare-selected button:hover {
+  background: #23614c;
+  border-color: var(--lime);
+}
+
+.apply-overlay {
+  background: rgba(11, 34, 27, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: loccv-overlay-fade 180ms var(--ease-out) both;
+}
+
+.apply-dialog {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  animation: loccv-dialog-enter 240ms var(--ease-out) both;
+}
+
+.apply-close {
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.apply-close:hover {
+  background: var(--tint-strong);
+  transform: scale(1.05);
+}
+
+.choice-menu {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+  animation: loccv-menu-enter 160ms var(--ease-out) both;
+}
+
+.choice-option {
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.choice-card {
+  border-color: var(--line);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.choice-card:hover {
+  border-color: #8cc4a7;
+  background: var(--surface-soft);
+  transform: translateY(-1px);
+}
+
+.choice-card[data-selected="true"] {
+  background: var(--tint);
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green), 0 4px 12px -4px rgba(8, 116, 80, 0.16);
+}
+
+.notification-toast {
+  border: 1px solid rgba(185, 240, 194, 0.24);
+  background: linear-gradient(135deg, #0d3328 0%, #144d3c 100%);
+  box-shadow: var(--shadow-lg);
+  animation: loccv-toast-slide 240ms var(--ease-out) both;
+}
+
+/* ==========================================================================
+   Inputs, Dropzone, Disclosures & Shimmer Skeletons
+   ========================================================================== */
+.stack-form :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea),
+.auth-card :is(input[type="email"], input[type="password"], input:not([type])),
+.skill-input input,
+.ai-filter-bar input[type="search"] {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.stack-form :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):focus,
+.auth-card :is(input[type="email"], input[type="password"], input:not([type])):focus,
+.skill-input input:focus,
+.ai-filter-bar input[type="search"]:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(8, 116, 80, 0.13);
+}
+
+.file-dropzone {
+  background: #f6faf7;
+  border: 1.5px dashed var(--field-line);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.file-dropzone:hover,
+.file-dropzone[data-dragging="true"] {
+  background: var(--tint);
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(8, 116, 80, 0.08);
+}
+
+.loading-bar,
+.account-skeleton {
+  background: linear-gradient(90deg, #e1ece4 25%, #eff6f1 50%, #e1ece4 75%);
+  background-size: 200% 100%;
+  animation: loccv-shimmer 1.6s var(--ease-in-out) infinite;
+}
+
+/* ==========================================================================
+   Recruiter Dashboard, Account Pages & AI Guide Polish
+   ========================================================================== */
+/* Keep sticky sidebar cleanly below sticky topbar on desktop */
+@media (min-width: 861px) {
+  .recruiter-page .job-selector {
+    top: 88px;
+    max-height: calc(100dvh - 104px);
+  }
+}
+
+.job-selector .selector-item {
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.job-selector .selector-item:hover:not(.selected) {
+  background: var(--surface-soft);
+}
+
+.job-selector .selector-item.selected {
+  border-color: #9ecbb2;
+  background: var(--tint);
+}
+
+.stat-filter {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.stat-filter:hover {
+  border-color: #98c7ae;
+  background: #eaf5ee;
+  transform: translateY(-1px);
+}
+
+.stat-filter[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--tint);
+  box-shadow: 0 0 0 2px rgba(8, 116, 80, 0.16);
+}
+
+.ai-results-table tbody tr {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.ai-results-table tbody tr:hover {
+  background: #f8fbf9;
+}
+
+.posting-mode-option {
+  border-color: var(--line);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.posting-mode-option:hover {
+  border-color: var(--green);
+  background: var(--tint);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.profile-hero {
+  background: linear-gradient(135deg, #ecf6ef 0%, #e1f1e6 100%);
+  border-color: #cfe3d5;
+  box-shadow: var(--shadow-xs);
+}
+
+.profile-avatar {
+  background: linear-gradient(135deg, var(--forest) 0%, var(--green) 100%);
+  box-shadow: 0 4px 12px rgba(13, 51, 40, 0.18);
+}
+
+.application-progress li {
+  transition: border-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
+}
+
+.guide-process li > span {
+  background: var(--tint);
+  color: var(--green);
+  border: 1px solid var(--tint-strong);
+}
+
+.guide-explainer {
+  background: linear-gradient(135deg, #ebf4ec 0%, #e3efe6 100%);
+  border: 1px solid #d2e3d7;
+}
+
+.example-calculation {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.guide-faq details[open] > p,
+.jd-rubric-disclosure[open] > :not(summary) {
+  animation: loccv-route-fade 200ms var(--ease-out) both;
+}
+
+/* Fix: inline checkbox consent row inside .stack-form (CareerProfilePanel) */
+.stack-form > label.inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.stack-form > label.inline input[type="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+}
+
+/* Fix: mobile spacing & example-calculation text wrapping */
+@media (max-width: 640px) {
+  .account-layout {
+    gap: 16px;
+  }
+  .example-calculation dl > div {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .example-calculation dt {
+    max-width: none;
+  }
+  .example-calculation dd {
+    white-space: normal;
+  }
+}
+
+/* ==========================================================================
+   Onboarding Harmonization & Gentle Motion
+   ========================================================================== */
+.topcv-onboarding-screen {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(185, 240, 194, 0.14), transparent 44%),
+    linear-gradient(160deg, #0b2c23 0%, #104033 52%, #125642 100%);
+  animation: loccv-overlay-fade 220ms var(--ease-out) both;
+}
+
+.topcv-onboarding-card {
+  box-shadow: var(--shadow-lg);
+  animation: loccv-dialog-enter 260ms var(--ease-out) both;
+}
+
+.topcv-progress-fill {
+  background: linear-gradient(90deg, var(--green) 0%, #14a36d 100%);
+  transition: width 300ms var(--ease-out);
+}
+
+.topcv-question--accent {
+  color: var(--green);
+}
+
+.topcv-stage-card {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.topcv-stage-card:hover {
+  border-color: #7cc09e;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.topcv-stage-card.is-selected {
+  border-color: var(--green);
+  background: var(--tint);
+  box-shadow: 0 6px 18px -4px rgba(8, 116, 80, 0.18);
+}
+
+.topcv-stage-card.is-selected .topcv-stage-label {
+  color: var(--green-hover);
+}
+
+.topcv-option-row {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.topcv-option-row:hover:not(.is-disabled) {
+  border-color: #84c4a3;
+  background: var(--surface-soft);
+}
+
+.topcv-option-row.is-selected {
+  border-color: var(--green);
+  background: var(--tint);
+}
+
+.topcv-option-row.is-selected .topcv-option-text {
+  color: var(--green-hover);
+}
+
+.topcv-option-row input:checked + .topcv-checkbox-visual {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.topcv-btn-primary {
+  background: var(--green);
+  box-shadow: 0 2px 8px rgba(8, 116, 80, 0.22);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.topcv-btn-primary:hover:not(:disabled) {
+  background: var(--green-hover);
+  box-shadow: 0 6px 16px -2px rgba(8, 116, 80, 0.3);
+  transform: translateY(-1px);
+}
+
+.topcv-btn-primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* ==========================================================================
+   Keyframes & Reduced Motion
+   ========================================================================== */
+@keyframes loccv-route-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes loccv-card-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes loccv-overlay-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes loccv-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.984);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes loccv-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes loccv-tray-slide {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loccv-toast-slide {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes loccv-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes loccv-status-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(8, 116, 80, 0.38); }
+  50% { box-shadow: 0 0 0 4px rgba(8, 116, 80, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

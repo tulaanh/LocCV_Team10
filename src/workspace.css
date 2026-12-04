@@ -386,23 +386,6 @@ td {
   background: #f3f5f4;
   color: #18201c;
 }
-.cv-library {
-  list-style: none;
-  margin: 18px 0;
-  padding: 0;
-}
-.cv-library li {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  padding: 13px 0;
-  border-bottom: 1px solid #e4ece7;
-  font-size: 12px;
-}
-.cv-library li > span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
 .upload-label {
   display: grid;
   gap: 10px;
@@ -666,9 +649,6 @@ td {
   .pager {
     font-size: 10px;
     gap: 8px;
-  }
-  .cv-library li {
-    flex-wrap: wrap;
   }
   .top-inner nav {
     flex-wrap: wrap;

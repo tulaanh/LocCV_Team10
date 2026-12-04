@@ -40,8 +40,8 @@ def test_auth_and_ownership(client, job, cv, job_body):
     assert client.put(f"/api/jobs/{job['id']}", headers=headers("other-recruiter"), json=job_body).status_code == 403
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other")).status_code == 403
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 403
-    assert client.get("/api/cvs", headers=headers("other")).json()["total"] == 0
-    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService", "aiEnabled", "recommendationsEnabled"}
+    assert client.get("/api/cvs", headers=headers("other")).status_code == 405
+    assert client.get("/api/config").json().keys() == {"supabaseUrl", "supabaseAnonKey", "configured", "aiService", "aiEnabled", "recommendationsEnabled", "localMode"}
 
 
 @pytest.mark.parametrize("text", ["", "  ", "a" * 29, "a" * 30001, "\x00" * 30])
@@ -57,7 +57,6 @@ def test_text_cv_application_storage_and_permissions(client, app, job):
     cv = response.json()
     assert cv["filename"] == "CV-van-ban.txt"
     assert list(app.state.storage.objects.values()) == [(text.encode("utf-8"), "text/plain; charset=utf-8")]
-    assert client.get("/api/cvs", headers=headers()).json()["items"][0]["id"] == cv["id"]
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers()).status_code == 200
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("other")).status_code == 403
     assert client.get(f"/api/cvs/{cv['id']}/download", headers=headers("recruiter")).status_code == 403

@@ -81,7 +81,9 @@
 }
 
 .skip-link:focus { transform: none; }
-.topbar { height: auto; border-color: var(--line); }
+.topbar { position: sticky; top: 0; z-index: 30; height: auto; border-color: var(--line); }
+html { scroll-padding-top: 90px; }
+.jobs-section { scroll-margin-top: 90px; }
 .topbar .top-inner {
   position: relative;
   display: flex;
@@ -480,7 +482,7 @@
 .profile-sidebar h2, .profile-email, .profile-hero > div { min-width: 0; overflow-wrap: anywhere; }
 .profile-sidebar nav :is(a, button) { min-height: 44px; display: flex; align-items: center; text-align: left; }
 .profile-main { min-width: 0; }
-.cv-library :is(li, .cv-library-name), .company-facts dd { min-width: 0; overflow-wrap: anywhere; }
+.company-facts dd { min-width: 0; overflow-wrap: anywhere; }
 .history-card .panel-heading p { margin: 5px 0 0; }
 .history-file { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .history-file p { display: flex; gap: 10px; align-items: center; margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -616,3 +618,12 @@
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+.career-onboarding { padding: 8px 0 6px; }
+.career-onboarding h2 { font-size: clamp(23px, 3vw, 32px); line-height: 1.25; margin: 18px 0 10px; }
+.career-onboarding > p { color: var(--muted); line-height: 1.6; }
+.onboarding-kicker { color: var(--green) !important; font-weight: 700; letter-spacing: .06em; font-size: 12px; }
+.onboarding-progress { display: grid; gap: 8px; color: var(--muted); font-size: 13px; }
+.onboarding-progress progress { width: 100%; height: 8px; accent-color: var(--green); }
+.onboarding-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+.onboarding-actions .text-button { min-height: 44px; padding: 0 8px; }

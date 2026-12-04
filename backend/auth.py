@@ -20,6 +20,9 @@ class Identity:
 
 
 def get_identity(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    if request.app.state.settings.local_mode:
+        from .local_development import identity
+        return identity(request)
     if not credentials:
         raise HTTPException(401, "Vui lòng đăng nhập.")
     settings = request.app.state.settings
@@ -58,7 +61,8 @@ def get_identity(request: Request, credentials: HTTPAuthorizationCredentials | N
 def current_user(identity: Identity = Depends(get_identity), db=Depends(get_db)):
     user = db.get(User, identity.id)
     if user is None:
-        user = User(id=identity.id, email=identity.email.strip().lower(), role=identity.role, name=identity.name)
+        user = User(id=identity.id, email=identity.email.strip().lower(), role=identity.role, name=identity.name,
+                    details={"careerOnboardingPending": True} if identity.role == "candidate" else {})
         db.add(user)
         try:
             db.commit()

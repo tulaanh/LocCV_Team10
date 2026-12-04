@@ -3,16 +3,25 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.criterion_embeddings import DIMENSIONS
 from backend.job_availability import job_today
-from backend.models import CareerProfile, Job, JobRecommendationVector, now
+from backend.models import CV, CareerProfile, Job, JobRecommendationVector, now
 from backend.recommendation_worker import refresh_vectors
 from .conftest import headers
+from .fakes import docx_bytes
 
 PROFILE = "/api/me/career-profile"
 FEED = "/api/me/job-recommendations"
+
+
+def test_new_candidate_onboarding_can_be_dismissed(client):
+    initial = client.get("/api/me", headers=headers()).json()
+    assert initial["careerOnboardingPending"] is True
+    assert client.post("/api/me/career-onboarding/complete", headers=headers()).status_code == 200
+    assert client.get("/api/me", headers=headers()).json()["careerOnboardingPending"] is False
+    assert client.post("/api/me/career-onboarding/complete", headers=headers("recruiter")).status_code == 403
 
 
 def put_profile(client, **fields):
@@ -34,7 +43,7 @@ def create_job(client, job_body, **changes):
     return result.json()
 
 
-def test_private_profile_and_cv_preview(client, job):
+def test_private_profile_and_cv_preview(client, app, job):
     assert client.get(PROFILE).status_code == 401
     assert client.get(PROFILE, headers=headers("recruiter")).status_code == 403
     client.patch("/api/me", headers=headers(), json={"name": "Ứng viên", "location": "Hà Nội"})
@@ -43,13 +52,19 @@ def test_private_profile_and_cv_preview(client, job):
     assert not initial["embeddingAllowed"]
     assert feed(client)["personalized"]
 
-    response = client.post("/api/cvs/text", headers=headers(), json={
-        "text": "Tôi dùng ReactJS, SQL, TypeScript và JavaScript. Có hai năm làm sản phẩm."
-    })
-    cv_id = response.json()["id"]
-    preview = client.post(f"{PROFILE}/cv-preview", headers=headers(), json={"cvId": cv_id})
+    cv = {"file": ("skills.docx", docx_bytes(
+        "Tôi dùng ReactJS, SQL, TypeScript và JavaScript. Có hai năm làm sản phẩm."
+    ))}
+    endpoint = f"{PROFILE}/cv-preview"
+    assert client.post(endpoint, files=cv).status_code == 401
+    assert client.post(endpoint, headers=headers("recruiter"), files=cv).status_code == 403
+    preview = client.post(endpoint, headers=headers(), files=cv)
+    assert preview.status_code == 200
     assert preview.json()["skills"] == ["React", "SQL", "TypeScript", "JavaScript"]
-    assert client.post(f"{PROFILE}/cv-preview", headers=headers("other"), json={"cvId": cv_id}).status_code == 404
+    assert client.post(endpoint, headers=headers(), files={"file": ("invalid.docx", b"broken")}).status_code == 422
+    assert not app.state.storage.objects
+    with app.state.sessions() as db:
+        assert db.scalar(select(func.count()).select_from(CV)) == 0
     assert client.get(PROFILE, headers=headers()).json()["skills"] == []
     edited = put_profile(client, skills=["ReactJS"], industry=job["category"], experience="Dự án cá nhân",
                          education="Đại học", certifications="Chứng chỉ", projects="Trang web")

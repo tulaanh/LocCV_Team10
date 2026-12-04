@@ -211,10 +211,10 @@ def recommendations(db, user, profile, embedding=None):
     catalog = skill_catalog(db)
     owned = skills_by_key(profile["skills"], catalog)
     industry = text_key(profile["industry"])
-    region = text_key(profile["location"])
+    regions = {text_key(part) for part in profile["location"].split(",") if text_key(part)}
     preferred_mode = profile["workMode"]
     submitted, history = recommendation_history(db, user.id, catalog)
-    personalized = bool(owned or industry or region or preferred_mode or profile["targetRole"]
+    personalized = bool(owned or industry or regions or preferred_mode or profile["targetRole"]
                         or profile["salaryExpectation"] is not None or history or embedding is not None)
     dismissed = select(RecommendationDismissal.job_id).where(RecommendationDismissal.candidate_id == user.id)
     eligible = (eligible_jobs(), ~Job.id.in_(submitted), ~Job.id.in_(dismissed))
@@ -246,7 +246,7 @@ def recommendations(db, user, profile, embedding=None):
         coverage = len(matched) / len(required) if required and owned else None
         role = role_overlap(profile["targetRole"], job.title)
         category = float(industry == text_key(job.category)) if industry else None
-        location = float(region == text_key(job.location)) if region and job.work_mode != "remote" else None
+        location = float(text_key(job.location) in regions) if regions and job.work_mode != "remote" else None
         mode = float(preferred_mode == job.work_mode) if preferred_mode and job.work_mode else None
         salary = salary_fit(job, profile["salaryExpectation"])
         behavior = behavior_score(JobSignals(text_key(job.category), frozenset(required)), history)
@@ -255,7 +255,7 @@ def recommendations(db, user, profile, embedding=None):
         semantic_count += semantic is not None
         recency = job.created_at if job.created_at.tzinfo else job.created_at.replace(tzinfo=timezone.utc)
         freshness = math.exp(-max((current_time - recency).total_seconds(), 0) / (30 * 86400))
-        preferences = preference_score(location, mode, salary, region, preferred_mode, profile["salaryExpectation"])
+        preferences = preference_score(location, mode, salary, regions, preferred_mode, profile["salaryExpectation"])
         signals = {
             40: semantic if semantic is not None else average([role, category, coverage]),
             30: coverage, 15: preferences, 10: behavior, 5: freshness,

@@ -84,6 +84,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAIService(config.aiService || "dịch vụ AI");
         setAIEnabled(config.aiEnabled === true);
         setRecommendationsEnabled(config.recommendationsEnabled === true);
+        if (config.localMode) {
+          try {
+            const localUser = await api<User>("/me");
+            if (alive) setSession({ user: { id: localUser.id } } as Session);
+          } catch {
+            if (alive) setSession(null);
+          }
+          return;
+        }
         if (!client) {
           setSession(null);
           return;
@@ -147,9 +156,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [sessionUserId]);
   async function logout() {
-    const client = await authClient();
-    const response = await client?.auth.signOut();
-    if (response?.error) throw response.error;
+    const config = await publicConfig();
+    if (config.localMode) await api("/local-auth/logout", { method: "POST" });
+    else {
+      const client = await authClient();
+      const response = await client?.auth.signOut();
+      if (response?.error) throw response.error;
+    }
     writeHeaderHint(null);
     setHeaderHint(null);
     setUser(null);

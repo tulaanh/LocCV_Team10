@@ -44,7 +44,7 @@ Hiện cho phép chủ tin sửa lại giữa năm trạng thái để khắc ph
 
 ### Tài khoản, doanh nghiệp và quyền
 
-Supabase xử lý đăng ký/đăng nhập; backend xác minh token cho request riêng tư, vai trò đã lưu trong DB không được thay bằng metadata phía trình duyệt. Có kiểm tra email trùng và thông báo trường hợp chờ xác nhận email. Hồ sơ ứng viên có chuyên môn, khu vực, giới thiệu và thư viện CV; hồ sơ nhà tuyển dụng có thông tin nghề nghiệp và quản lý doanh nghiệp, không hiển thị thư viện CV ứng viên.
+Supabase xử lý đăng ký/đăng nhập; backend xác minh token cho request riêng tư, vai trò đã lưu trong DB không được thay bằng metadata phía trình duyệt. Có kiểm tra email trùng và thông báo trường hợp chờ xác nhận email. Hồ sơ ứng viên có chuyên môn, khu vực và giới thiệu. Hồ sơ nhà tuyển dụng có thông tin nghề nghiệp và quản lý doanh nghiệp.
 
 Doanh nghiệp lưu tên, giới thiệu, địa điểm, ngành, quy mô, website, địa chỉ, email/điện thoại liên hệ. Các trường công khai hiển thị trên JD; URL và email có kiểm tra định dạng. Quyền sở hữu được kiểm tra tại API, không chỉ bằng cách ẩn nút. Đây chưa phải xác minh pháp nhân doanh nghiệp. Chưa có quên mật khẩu trong UI, quản trị viên, xác minh công ty hoặc quy trình đổi vai trò.
 
@@ -56,7 +56,7 @@ Career Lab đối chiếu từ khóa và tên kỹ năng tương đương như J
 
 ### CV và ứng tuyển
 
-Thư viện CV là nơi lưu file để dùng lại khi ứng tuyển; tải vào thư viện chưa tạo hồ sơ ứng tuyển và chưa tự gọi AI. Luồng ứng tuyển có chọn CV đã lưu, tải file hoặc nhập văn bản; phải xác nhận gửi hồ sơ. Đồng ý AI là lựa chọn riêng. Ứng viên có thể nộp lại nhiều lần hoặc nộp nhiều CV cho cùng một tin, và có thể rút hồ sơ đã nộp (`DELETE /api/applications/{id}`); không đồng ý AI vẫn nhận hồ sơ để xem xét thủ công.
+Ứng viên tải tệp hoặc nhập nội dung CV trong form ứng tuyển và xác nhận gửi hồ sơ. Phần lấy kỹ năng từ CV trong hồ sơ nghề nghiệp đọc tệp mà không lưu tệp. Đồng ý AI là lựa chọn riêng. Ứng viên có thể nộp lại nhiều lần hoặc nộp nhiều CV cho cùng một tin, và có thể rút hồ sơ đã nộp (`DELETE /api/applications/{id}`); không đồng ý AI vẫn nhận hồ sơ để xem xét thủ công.
 
 Nhà tuyển dụng nhập CV từ nguồn khác chỉ sau khi xác nhận quyền sử dụng/gửi AI; không tự tạo tài khoản ứng viên. Nhập lô báo kết quả từng file. Kiểm tra trùng nội dung hiện có ở tầng ứng dụng; hai request nhập trùng đồng thời chưa có ràng buộc hash theo tin ở DB, là hạng mục cần bổ sung idempotency khi mở rộng.
 

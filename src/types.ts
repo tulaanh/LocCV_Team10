@@ -5,6 +5,7 @@ export type User = {
   role: Role;
   name: string;
   phone: string;
+  careerOnboardingPending?: boolean;
   headline?: string;
   location?: string;
   bio?: string;

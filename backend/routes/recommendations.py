@@ -2,20 +2,28 @@
 import logging
 from time import perf_counter
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import case, delete
 
 from ..auth import candidate
 from ..database import get_db
-from ..models import CV, CareerProfile, Job, RecommendationDismissal
+from ..files import read_cv_upload
+from ..models import CareerProfile, Job, RecommendationDismissal
 from ..recommendation_worker import conflict_insert
 from ..recommendations import (
     MODEL, candidate_embedding_text, content_hash, cv_skills, recommendations, skill_catalog, vector_values,
 )
-from ..schemas import CareerCVPreviewInput, CareerProfileInput
+from ..schemas import CareerProfileInput
 
 router = APIRouter(prefix="/api/me")
 logger = logging.getLogger("uvicorn.error").getChild("recommendations")
+
+
+@router.post("/career-onboarding/complete")
+def complete_onboarding(user=Depends(candidate), db=Depends(get_db)):
+    user.details = {**(user.details or {}), "careerOnboardingPending": False}
+    db.commit()
+    return {"completed": True}
 
 
 def profile_for(user, row):
@@ -46,12 +54,10 @@ def save_profile(body: CareerProfileInput, user=Depends(candidate), db=Depends(g
     return details
 
 
-@router.post("/career-profile/cv-preview")
-def preview_cv(body: CareerCVPreviewInput, user=Depends(candidate), db=Depends(get_db)):
-    cv = db.get(CV, body.cvId)
-    if cv is None or cv.owner_id != user.id:
-        raise HTTPException(404, "Không tìm thấy CV trong thư viện của bạn.")
-    return {"skills": cv_skills(db, cv.text)}
+@router.post("/career-profile/cv-preview", dependencies=[Depends(candidate)])
+def preview_cv(file: UploadFile = File(...), db=Depends(get_db)):
+    _, _, text = read_cv_upload(file)
+    return {"skills": cv_skills(db, text)}
 
 
 def require_recommendations(request: Request):

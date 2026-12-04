@@ -2,6 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isPublicJobRead, PublicQueryCache } from "./publicCache";
 const publicJobs = new PublicQueryCache();
 
+export function connectionMessage(error: unknown, fallback: string) {
+  if (error instanceof TypeError || (error && typeof error === "object" &&
+      ("name" in error && error.name === "AuthRetryableFetchError" ||
+       "message" in error && typeof error.message === "string" && /failed to fetch|networkerror|network request failed/i.test(error.message)))) {
+    return "Không kết nối được dịch vụ. Kiểm tra mạng và cấu hình Supabase, rồi thử lại.";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 type Config = {
   configured: boolean;
   supabaseUrl: string;
@@ -9,6 +18,7 @@ type Config = {
   aiService: string;
   aiEnabled: boolean;
   recommendationsEnabled: boolean;
+  localMode: boolean;
 };
 let clientPromise: Promise<SupabaseClient | null> | undefined;
 let configPromise: Promise<Config> | undefined;
@@ -18,7 +28,7 @@ export function publicConfig() {
     configPromise = fetch("/api/config").then(async response => {
       if (!response.ok) throw new Error("Không tải được cấu hình website. Vui lòng thử lại.");
       return await response.json() as Config;
-    }).catch(error => {configPromise = undefined; throw error;});
+    }).catch(error => {configPromise = undefined; throw new Error(connectionMessage(error, "Không tải được cấu hình website."));});
   return configPromise;
 }
 
@@ -26,7 +36,7 @@ export function authClient() {
   if (!clientPromise)
     clientPromise = publicConfig()
       .then(async (config) => {
-        if (!config.configured) return null;
+        if (config.localMode || !config.configured) return null;
         const { createClient } = await import("@supabase/supabase-js");
         return createClient(config.supabaseUrl, config.supabaseAnonKey);
       })
@@ -58,7 +68,13 @@ async function responseFor(path: string, init: RequestInit = {}) {
     headers.set("Authorization", `Bearer ${data.session.access_token}`);
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, { ...init, headers });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error(connectionMessage(error, "Không kết nối được máy chủ. Vui lòng thử lại."));
+  }
   if (!response.ok) {
     if (response.status === 401 && client && data.session) {
       try {
@@ -106,8 +122,10 @@ export const json = (method: string, body: unknown): RequestInit => ({
 });
 export async function downloadCV(id: string) {
   const response = await responseFor(`/cvs/${id}/download`);
-  if (response.headers.get("Content-Type")?.startsWith("text/plain")) {
-    downloadBlob(await response.blob(), "CV-van-ban.txt");
+  if (!response.headers.get("Content-Type")?.includes("application/json")) {
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const filename = /filename\*=utf-8''([^;]+)/i.exec(disposition)?.[1];
+    downloadBlob(await response.blob(), filename ? decodeURIComponent(filename) : "CV-van-ban.txt");
   } else {
     const { url } = await response.json() as { url: string };
     window.location.assign(url);

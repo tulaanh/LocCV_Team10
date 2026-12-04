@@ -394,13 +394,7 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .profile-main { min-width: 0; }
 .profile-main .panel-heading h2 { margin: 6px 0 0; }
 .profile-main .stack-form > label, .editor-section > label, .editor-section .form-grid > label { display: grid; gap: 8px; font-size: 12px; font-weight: 600; }
-.profile-main .cv-library li { display: flex; align-items: center; gap: 14px; padding: 18px 0; border-bottom: 1px solid #e8ede3; }
 .cv-document-icon { flex: none; display: grid; place-items: center; width: 38px; height: 44px; background: #eef4e8; border: 1px solid #dce7d0; border-radius: 9px; font-size: 10px; font-weight: 650; color: #6c865e; }
-.cv-library-name { min-width: 0; flex: 1; font-size: 12px; overflow-wrap: anywhere; }
-.cv-library-name small { display: block; color: #8a9880; font-size: 10px; line-height: 1.8; margin-top: 4px; }
-.library-empty { text-align: center; background: #f7faf4; border-radius: 12px; margin-top: 18px; padding: 26px 18px; }
-.library-empty strong { font-size: 13px; color: #5b7751; }
-.library-empty p { font-size: 11px; color: #8b997f; margin-bottom: 0; }
 .company-editor-intro { display: flex; align-items: center; gap: 18px; background: #f0f5e9; border: 1px solid #dce7d3; border-radius: 14px; padding: 20px; }
 .company-editor-intro .profile-avatar { width: 50px; height: 50px; font-size: 17px; border-radius: 13px; }
 .company-editor-intro h3 { margin: 6px 0; }
@@ -435,14 +429,11 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
   .pager { justify-content: center; }
   .pager-controls { gap: 4px; }
   .pager-controls button { padding: 7px 9px; }
-  .profile-main .cv-library li { flex-wrap: wrap; }
-  .profile-main .cv-library li .button-row { padding-left: 52px; width: 100%; }
   .company-editor-intro { align-items: flex-start; padding: 16px; gap: 12px; }
   .editor-footer { flex-direction: column; align-items: stretch; gap: 16px; }
   .editor-footer p { max-width: none; }
   .example-calculation dl > div { gap: 8px; font-size: 11px; }
 }
-.profile-main .cv-library .cv-document-icon { flex: 0 0 38px; width: 38px; }
 .account-short-name { display: none; }
 @media (max-width: 640px) {
   .account .account-name { display: inline-flex; font-size: 11px; }

@@ -34,6 +34,13 @@ if ($loccvListeners.Count) {
 }
 Push-Location -LiteralPath $loccvRoot
 try {
+    $env:APP_ENV = 'development'
+    $env:LOCCV_LOCAL_MODE = 'true'
+    $env:DATABASE_URL = 'sqlite:///./loccv.db'
+    & $loccvPython -m alembic upgrade head
+    if ($LASTEXITCODE -ne 0) { throw 'Local database migration failed.' }
+    & $loccvPython -m backend.seed
+    if ($LASTEXITCODE -ne 0) { throw 'Local sample data could not be loaded.' }
     Write-Host "Starting LOCCV at http://127.0.0.1:$Port. Keep this terminal open; Ctrl+C stops it."
     & $loccvPython -m uvicorn backend.main:app --host 127.0.0.1 --port $Port --no-access-log
     if ($LASTEXITCODE -ne 0) { throw "Backend exited with code $LASTEXITCODE." }

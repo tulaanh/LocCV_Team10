@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { ChoiceCards } from "../components/Choices";
 import { useAuth } from "../auth";
-import { authClient } from "../lib/api";
+import { api, authClient, connectionMessage, json, publicConfig } from "../lib/api";
 import { ErrorNotice } from "../components/Common";
 import type { Role } from "../types";
 import { validateSignup } from "../lib/registration";
 
 export function AuthPage({ register }: { register: boolean }) {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState("");
   const [name, setName] = useState(""),
@@ -27,6 +27,15 @@ export function AuthPage({ register }: { register: boolean }) {
     }
     setBusy(true);
     try {
+      const config = await publicConfig();
+      if (config.localMode) {
+        await api(register ? "/local-auth/register" : "/local-auth/login", json("POST", {
+          email: email.trim().toLowerCase(), password, ...(register ? { name: name.trim(), role } : {}),
+        }));
+        await refresh();
+        window.location.hash = "#/";
+        return;
+      }
       const client = await authClient();
       if (!client)
         throw new Error(
@@ -52,14 +61,15 @@ export function AuthPage({ register }: { register: boolean }) {
           email: email.trim().toLowerCase(),
           password,
         });
-        if (response.error)
-          throw new Error(
-            "Email hoặc mật khẩu không đúng, hoặc tài khoản chưa xác nhận email.",
-          );
+        if (response.error) {
+          if (response.error.name === "AuthRetryableFetchError" || !response.error.status || response.error.status >= 500)
+            throw new Error("Không kết nối được dịch vụ đăng nhập. Kiểm tra mạng và cấu hình Supabase, rồi thử lại.");
+          throw new Error("Email hoặc mật khẩu không đúng, hoặc tài khoản chưa xác nhận email.");
+        }
         window.location.hash = "#/";
       }
     } catch (reason) {
-      setError((reason as Error).message);
+      setError(connectionMessage(reason, "Không thể đăng nhập. Vui lòng thử lại."));
     } finally {
       setBusy(false);
     }

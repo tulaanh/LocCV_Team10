@@ -1,21 +1,15 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
-from sqlalchemy.orm import load_only
 
 from ..auth import current_user
 from ..database import get_db
 from ..files import store_text, store_upload
 from ..models import Application, CV, Company, Job
-from ..presenters import cv_data, paginate
+from ..presenters import cv_data
 from ..schemas import CVTextInput
 
 router = APIRouter(prefix="/api/cvs")
-
-
-@router.get("")
-def my_cvs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), user=Depends(current_user), db=Depends(get_db)):
-    return paginate(db, select(CV).options(load_only(CV.id, CV.filename, CV.created_at)).where(CV.owner_id == user.id).order_by(CV.created_at.desc()), cv_data, page, pageSize)
 
 
 @router.post("", status_code=201)
@@ -61,6 +55,8 @@ def download_cv(cv_id: str, request: Request, user=Depends(current_user), db=Dep
     cv = accessible_cv(db, cv_id, user)
     if cv.storage_path is None:
         return PlainTextResponse(cv.text, headers={"Content-Disposition": 'attachment; filename="CV-van-ban.txt"'})
+    if request.app.state.settings.local_mode:
+        return request.app.state.storage.download(cv.storage_path, cv.filename)
     return {"url": request.app.state.storage.signed_url(cv.storage_path), "expiresIn": 60}
 
 

@@ -38,6 +38,7 @@ fixtures = ROOT / "artifacts" / "fixtures"
 fixtures.mkdir(parents=True, exist_ok=True)
 (fixtures / "candidate.docx").write_bytes(docx_bytes())
 (fixtures / "imported.docx").write_bytes(docx_bytes("Synthetic imported candidate: React TypeScript developer. Five years of web development and component testing experience."))
+(fixtures / "career-profile.docx").write_bytes(docx_bytes("CV thử nghiệm với kỹ năng ReactJS, TypeScript và Python trong dự án giao diện."))
 (fixtures / "broken.pdf").write_bytes(b"not-a-pdf")
 (fixtures / "scanned.pdf").write_bytes(scanned_pdf_bytes())
 

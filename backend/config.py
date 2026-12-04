@@ -13,6 +13,7 @@ load_dotenv(ROOT / ".env")
 @dataclass(frozen=True)
 class Settings:
     app_env: str = os.getenv("APP_ENV", "development")
+    local_mode: bool = os.getenv("LOCCV_LOCAL_MODE", "false").lower() == "true"
     database_url: str = field(default=os.getenv("DATABASE_URL", "sqlite:///./loccv.db"), repr=False)
     supabase_url: str = os.getenv("SUPABASE_URL", "").rstrip("/")
     supabase_anon_key: str = os.getenv("SUPABASE_ANON_KEY", "")
@@ -49,6 +50,8 @@ class Settings:
         return self.gemini_model
 
     def validate(self):
+        if self.local_mode and (self.app_env != "development" or not self.database_url.startswith("sqlite:///")):
+            raise RuntimeError("Local mode requires development and a local SQLite database.")
         if not 0 <= self.criteria_min_similarity < 1:
             raise RuntimeError("CRITERIA_MIN_SIMILARITY must be between 0 (inclusive) and 1 (exclusive).")
         if not 0 <= self.criteria_topic_min_similarity <= 1:

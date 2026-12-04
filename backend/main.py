@@ -15,6 +15,7 @@ from .config import ROOT, Settings
 from .criterion_embeddings import CriterionEmbedder
 from .database import make_database
 from .files import SupabaseStorage
+from .local_development import LocalStorage, router as local_auth_router
 from .middleware import BodyLimitMiddleware
 from .recommendation_worker import refresh_loop
 from .routes import applications, cvs, jobs, profiles, quality, recommendations
@@ -54,7 +55,7 @@ def create_app(settings=None):
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
     app.state.settings, app.state.engine, app.state.sessions = settings, engine, sessions
     app.state.service_http = service_http
-    app.state.storage = SupabaseStorage(settings, client=service_http)
+    app.state.storage = LocalStorage() if settings.local_mode else SupabaseStorage(settings, client=service_http)
     app.state.analyzer = make_analyzer(settings, lambda: reserve_ai_request(sessions, settings))
     app.state.job_drafter = GeminiAnalyzer(settings)
     app.state.criteria_embedder = CriterionEmbedder(settings.jina_api_key, service_http)
@@ -81,10 +82,12 @@ def create_app(settings=None):
     @app.get("/api/config")
     def public_config(request: Request):
         settings = request.app.state.settings
-        return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
-                "configured": bool(settings.supabase_url and settings.supabase_anon_key),
+        return {"supabaseUrl": "" if settings.local_mode else settings.supabase_url,
+                "supabaseAnonKey": "" if settings.local_mode else settings.supabase_anon_key,
+                "configured": settings.local_mode or bool(settings.supabase_url and settings.supabase_anon_key),
                 "aiEnabled": settings.ai_configured and settings.worker_enabled,
-                "aiService": "Gemini", "recommendationsEnabled": settings.recommendations_available}
+                "aiService": "Gemini", "recommendationsEnabled": settings.recommendations_available,
+                "localMode": settings.local_mode}
 
     @app.get("/api/health")
     def health(request: Request):
@@ -97,7 +100,7 @@ def create_app(settings=None):
         return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key),
                 "aiConfigured": settings.ai_configured, "aiProvider": "gemini", "aiModel": settings.ai_model}
 
-    for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router, recommendations.router]:
+    for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router, recommendations.router, local_auth_router]:
         app.include_router(router)
 
     dist = ROOT / "dist"

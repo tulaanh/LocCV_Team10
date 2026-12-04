@@ -131,10 +131,6 @@ class CareerProfileInput(Input):
     embeddingAllowed: bool = False
 
 
-class CareerCVPreviewInput(Input):
-    cvId: str = Field(min_length=1, max_length=36)
-
-
 class CriterionSuggestionInput(Input):
     category: str = Field(min_length=1, max_length=120)
     description: list[JDLine] = Field(min_length=1, max_length=30)

@@ -6,11 +6,9 @@ import { api, downloadCV, json } from "../lib/api";
 import {
   analysisStatuses,
   dateLabel,
-  validateCV,
 } from "../lib/format";
 import { CompanyEditor } from "../components/CompanyEditor";
-import { FilePicker } from "../components/FilePicker";
-import type { Application, CV, Page, Company } from "../types";
+import type { Application, Page, Company } from "../types";
 
 function ApplicationProgress({ item }: { item: Application }) {
   const steps = [
@@ -184,7 +182,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
             Bạn có chắc muốn rút hồ sơ ứng tuyển vị trí <strong>{withdrawing.jobTitle}</strong> ({withdrawing.cv.filename})?
           </p>
           <p className="muted">
-            Hồ sơ và kết quả sàng lọc AI gắn với lần nộp này sẽ bị xóa khỏi danh sách của nhà tuyển dụng. File CV vẫn được giữ trong thư viện CV của bạn.
+            Hồ sơ và kết quả sàng lọc AI gắn với lần nộp này sẽ bị xóa khỏi danh sách của nhà tuyển dụng. File CV đã tải vẫn được lưu riêng tư.
           </p>
           <div className="button-row modal-actions">
             <button
@@ -215,20 +213,16 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
   const candidate = user?.role === "candidate";
   const [draft, setDraft] = useState({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
-  const [cvs, setCVs] = useState<Page<CV> | null>(null), [page, setPage] = useState(1), [version, setVersion] = useState(0);
   const [company, setCompany] = useState<Company | null>(null), [companyLoaded, setCompanyLoaded] = useState(false), [editingCompany, setEditingCompany] = useState(false);
   useEffect(() => {
     setDraft({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   }, [user?.id]);
   useEffect(() => {
+    if (user?.role !== "recruiter") return;
     const controller = new AbortController();
-    if (candidate) {
-      void api<Page<CV>>(`/cvs?page=${page}`, { signal: controller.signal }).then(setCVs).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
-    } else if (user?.role === "recruiter") {
-      void api<Company | null>("/me/company", { signal: controller.signal }).then(value => { setCompany(value); setCompanyLoaded(true); }).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
-    }
+    void api<Company | null>("/me/company", { signal: controller.signal }).then(value => { setCompany(value); setCompanyLoaded(true); }).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
     return () => controller.abort();
-  }, [candidate, user?.id, page, version]);
+  }, [user?.role, user?.id]);
   function field(key: keyof typeof draft, value: string) { setDraft(old => ({ ...old, [key]: value })); setMessage(""); }
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
@@ -236,24 +230,10 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
     catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
   }
-  async function upload(file: File | undefined) {
-    if (!file) return;
-    const invalid = validateCV(file); if (invalid) { setError(invalid); return; }
-    setBusy(true); setError(""); setMessage("");
-    try { const form = new FormData(); form.append("file", file); await api("/cvs", { method: "POST", body: form }); setPage(1); setVersion(value => value + 1); setMessage("Đã thêm CV vào thư viện của bạn."); }
-    catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); }
-  }
-  async function remove(id: string) {
-    setError(""); setMessage(""); setBusy(true);
-    try { await api(`/cvs/${id}`, { method: "DELETE" }); if (cvs?.items.length === 1 && page > 1) setPage(page - 1); setVersion(value => value + 1); }
-    catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); }
-  }
   return <main className="workspace container account-profile">
     <header className="profile-hero">
       <span className="profile-avatar" aria-hidden="true">{(user?.name || user?.email || "CV").split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
-      <div><h1>{candidate ? "Hồ sơ ứng viên" : "Hồ sơ nhà tuyển dụng"}</h1><p>{candidate ? "Cập nhật chuyên môn, thông tin liên hệ và CV của bạn." : "Quản lý thông tin người phụ trách và doanh nghiệp."}</p></div>
+      <div><h1>{candidate ? "Hồ sơ ứng viên" : "Hồ sơ nhà tuyển dụng"}</h1><p>{candidate ? "Cập nhật chuyên môn và thông tin liên hệ của bạn." : "Quản lý thông tin người phụ trách và doanh nghiệp."}</p></div>
       <a className="secondary" href={candidate ? "#/history" : "#/recruiter"}>{candidate ? "Theo dõi ứng tuyển ↗" : "Đến không gian tuyển dụng ↗"}</a>
     </header>
     <ErrorNotice message={error} />{message && <p className="success-note" role="status">{message}</p>}
@@ -271,7 +251,7 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
       </nav>
     </aside>
     <div className="profile-main">
-    {candidate && careerFocus && <CareerProfilePanel cvs={cvs?.items ?? []} recommendationsEnabled={recommendationsEnabled} />}
+    {candidate && careerFocus && <CareerProfilePanel recommendationsEnabled={recommendationsEnabled} />}
     <section className="panel">
       <h2>{candidate ? "Thông tin và chuyên môn" : "Thông tin người phụ trách"}</h2>
       <form className="stack-form" onSubmit={save} aria-busy={busy}>
@@ -285,23 +265,8 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
         <button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thông tin"}</button>
       </form>
     </section>
-    {candidate && !careerFocus && <CareerProfilePanel cvs={cvs?.items ?? []} recommendationsEnabled={recommendationsEnabled} />}
-    {candidate ? <section className="panel"><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2>
-      <p className="muted">Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
-      <FilePicker label="Tải thêm CV" disabled={busy} resetAfterPick onFiles={files => void upload(files[0])} />
-      {!cvs && !error && <Loading />}
-      {cvs && <>
-        {cvs.items.length ? <ul className="cv-library">{cvs.items.map(cv => <li key={cv.id}>
-          <span className="cv-document-icon" aria-hidden="true">CV</span>
-          <span className="cv-library-name"><span>{cv.filename}</span><small>Đã thêm {dateLabel(cv.createdAt)}</small></span>
-          <div className="button-row">
-            <button className="text-button" onClick={() => void downloadCV(cv.id).catch(reason => setError(reason.message))}>Tải xuống</button>
-            <button className="danger-button" disabled={busy} onClick={() => void remove(cv.id)}>Xóa</button>
-          </div>
-        </li>)}</ul> : <div className="library-empty"><strong>Bạn chưa lưu CV</strong><p>Thêm CV đầu tiên bằng nút chọn tệp phía trên.</p></div>}
-        <Pager data={cvs} onPage={setPage} />
-      </>}
-    </section> : <section className="panel"><div className="panel-heading"><h2>Doanh nghiệp của bạn</h2><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
+    {candidate && !careerFocus && <CareerProfilePanel recommendationsEnabled={recommendationsEnabled} />}
+    {!candidate && <section className="panel"><div className="panel-heading"><h2>Doanh nghiệp của bạn</h2><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
       {!companyLoaded && !error && <Loading />}
       {companyLoaded && (company ? <><h3>{company.name}</h3><p className="company-description">{company.info || "Bổ sung giới thiệu để ứng viên hiểu về doanh nghiệp."}</p><dl className="company-facts">{company.industry && <div><dt>Lĩnh vực</dt><dd>{company.industry}</dd></div>}{company.size && <div><dt>Quy mô</dt><dd>{company.size} nhân sự</dd></div>}{company.location && <div><dt>Địa điểm</dt><dd>{company.location}</dd></div>}{company.website && <div><dt>Website</dt><dd><a href={company.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}</dl></> : <p className="muted">Tạo hồ sơ doanh nghiệp để bắt đầu đăng tin. CV ứng viên được quản lý theo từng tin trong không gian tuyển dụng.</p>)}
     </section>}

@@ -113,10 +113,14 @@ class SupabaseStorage:
         return signed if signed.startswith("https://") else f"{self.settings.supabase_url}/storage/v1{signed}"
 
 
-def store_upload(upload: UploadFile, user_id: str, storage) -> CV:
+def read_cv_upload(upload: UploadFile) -> tuple[str, bytes, str]:
     filename = (upload.filename or "cv").replace("\\", "/").split("/")[-1][:255]
     content = upload.file.read(MAX_BYTES + 1)
-    text = extract_text(content, filename)
+    return filename, content, extract_text(content, filename)
+
+
+def store_upload(upload: UploadFile, user_id: str, storage) -> CV:
+    filename, content, text = read_cv_upload(upload)
     cv_id = uid()
     path = f"{user_id}/{cv_id}{PurePosixPath(filename).suffix.lower()}"
     storage.put(path, content, MIME[PurePosixPath(filename).suffix.lower()])
