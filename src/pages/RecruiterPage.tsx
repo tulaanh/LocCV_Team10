@@ -120,12 +120,11 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
     }
   }
   return (
-    <main className="workspace container">
-      <div className="workspace-heading">
+    <main className="workspace container recruiter-page">
+      <header className="workspace-heading">
         <div>
-          <span className="section-kicker">KHÔNG GIAN NHÀ TUYỂN DỤNG</span>
           <h1>Quản lý tuyển dụng</h1>
-          <p className="muted">Từ yêu cầu công việc đến ứng viên phù hợp.</p>
+          <p className="muted">Đăng tin, tiếp nhận CV và theo dõi tiến độ tuyển dụng.</p>
         </div>
         <div className="button-row">
           <button className="secondary" disabled={!jobs} onClick={() => setShowCompany(true)}>
@@ -139,7 +138,7 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
             + Đăng tin
           </button>
         </div>
-      </div>
+      </header>
       <ErrorNotice message={error} />
       <AIServiceStatus />
       {!jobs && !error && <Loading />}
@@ -155,8 +154,8 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
       {jobs && company && (
         <>
           <div className="recruiter-layout">
-            <aside className="panel job-selector">
-              <h2>{company.name}</h2>
+            <aside className="panel job-selector" aria-labelledby="job-selector-heading">
+              <div className="job-selector-heading"><h2 id="job-selector-heading">Tin tuyển dụng</h2><p className="muted">{company.name}</p></div>
               {jobs.items.length ? (
                 (selected && !jobs.items.some(item => item.id === selected.id) ? [selected, ...jobs.items] : jobs.items).map((job) => (
                   <div
@@ -165,6 +164,7 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
                   >
                     <button
                       className="selector-title"
+                      aria-pressed={selected?.id === job.id}
                       onClick={() => { if (focusedJobId) window.location.hash = "#/recruiter"; setSelected(job); }}
                     >
                       <strong>{job.title}</strong>
@@ -199,7 +199,7 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
               )}
               <Pager data={jobs} onPage={setPage} />
             </aside>
-            <div>
+            <div className="recruiter-content">
               {selected ? (
                 <RecruiterWorkspace
                   key={`${selected.id}-${selected.revision}`}
@@ -759,23 +759,25 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
   if (accessDenied) return <ErrorNotice message={accessDenied} />;
   return (
     <div className="workspace-stack">
-      <RecruitmentInsights jobId={job.id} revision={job.revision} version={version} cache={cache} onAccessDenied={setAccessDenied} />
-      <section className="panel">
-        <span className="section-kicker">
-          {job.isOpen ? "ĐANG TUYỂN" : "ĐÃ ĐÓNG"} · YÊU CẦU V{job.revision}
-        </span>
+      <header className="panel job-context">
+        <div className="job-context-meta">
+          <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+          <span className="muted">Phiên bản yêu cầu {job.revision}</span>
+        </div>
         <h2>{job.title}</h2>
         <p className="muted">
           {job.rubric?.length
             ? `Bộ tiêu chí HR đã xác nhận · ${job.rubric.length} tiêu chí (${job.rubric.filter(r => r.importance !== "preferred").length} bắt buộc, ${job.rubric.filter(r => r.importance === "preferred").length} ưu tiên)`
             : `Sàng lọc tự động từ JD · ${job.criteria?.length || job.requirements.length} tiêu chí`}
         </p>
-        <p className="muted">
-          AI trích bằng chứng theo từng tiêu chí và gợi ý câu hỏi phỏng vấn. Nhà tuyển dụng quyết
-          định trạng thái hồ sơ.
-        </p>
+      </header>
+      <RecruitmentInsights jobId={job.id} revision={job.revision} version={version} cache={cache} onAccessDenied={setAccessDenied} />
+      <section className="panel" aria-labelledby="recruiter-intake-heading">
+        <h2 id="recruiter-intake-heading">Nhập CV</h2>
         {!job.isOpen && <p className="notice">Tin đã đóng nên không nhận thêm CV. Bạn vẫn có thể phân tích, xem xét và cập nhật trạng thái các hồ sơ hiện có.</p>}
-        <form className="stack-form" onSubmit={importFiles}>
+        <div className="recruiter-intake">
+        <form className="stack-form" onSubmit={importFiles} aria-busy={busy}>
+          <h3>Tải tệp CV</h3>
           <FilePicker label="Nhập CV từ máy tính (tối đa 10 file)" multiple disabled={busy || !job.isOpen} onFiles={setFiles} files={files} />
           {files.length > 0 && (
             <ul className="file-list">
@@ -803,7 +805,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
             {busy ? "Đang xử lý…" : "Tải lên và phân tích"}
           </button>
         </form>
-        <form className="stack-form" onSubmit={importText}>
+        <form className="stack-form" onSubmit={importText} aria-busy={busy}>
           <h3>Nhập trực tiếp nội dung CV</h3>
           <label>
             Tên ứng viên
@@ -820,6 +822,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
           </label>
           <button className="secondary" disabled={busy || !job.isOpen}>{busy ? "Đang xử lý…" : "Gửi nội dung CV để phân tích"}</button>
         </form>
+        </div>
       </section>
       <ErrorNotice message={error} />
       {message && (
@@ -827,7 +830,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
           {message}
         </p>
       )}
-      <section className="panel">
+      <section className="panel recruiter-analyses">
         <div className="panel-heading">
           <h2>Kết quả phân tích AI</h2>
           <div className="button-row">
@@ -923,7 +926,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
                 <thead>
                   <tr>
                     <th>Hồ sơ &amp; Tóm tắt</th>
-                    <th>Đề xuất</th>
+                    <th>Đề xuất của AI</th>
                     <th>Tiêu chí đạt</th>
                     <th>Tiến độ hồ sơ</th>
                   </tr>
@@ -1035,7 +1038,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
           </>
         )}
       </section>
-      <section className="panel">
+      <section className="panel recruiter-applications">
         <h2>Hồ sơ nhận được</h2>
         {focusedApplicationId && <a className="text-button" href="#/recruiter">Xem tất cả hồ sơ</a>}
         <p className="muted">Tiến độ sàng lọc do nhà tuyển dụng cập nhật: chờ sàng lọc → đang rà soát → hồ sơ tiềm năng → mời phỏng vấn hoặc chưa phù hợp. Lựa chọn này được lưu vào hồ sơ và ứng viên xem được trong lịch sử; AI không tự thay đổi trạng thái.</p>

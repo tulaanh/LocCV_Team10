@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ChoiceCards } from "../components/Choices";
 import { useAuth } from "../auth";
 import { authClient } from "../lib/api";
-import { ErrorNotice, Logo } from "../components/Common";
+import { ErrorNotice } from "../components/Common";
 import type { Role } from "../types";
 import { validateSignup } from "../lib/registration";
 
@@ -66,28 +66,27 @@ export function AuthPage({ register }: { register: boolean }) {
   }
   if (user)
     return (
-      <div className="empty">
-        <p>Bạn đang đăng nhập với {user.email}.</p>
+      <main className="workspace container"><section className="page-notice">
+        <h1>Bạn đã đăng nhập</h1>
+        <p>Tài khoản {user.email}</p>
         <a
           href={user.role === "recruiter" ? "#/recruiter" : "#/"}
           className="primary"
         >
           Tiếp tục
         </a>
-      </div>
+      </section></main>
     );
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        <a href="#/" className="auth-brand">
-          <Logo />
-        </a>
-        <div className="auth-heading">
-          <span className="eyebrow">HÀNH TRÌNH MỚI BẮT ĐẦU TẠI ĐÂY</span>
-          <h1>{register ? "Tạo tài khoản LOCCV" : "Chào mừng bạn trở lại"}</h1>
-          <p>Kết nối cơ hội, tìm người phù hợp.</p>
-        </div>
-        <form onSubmit={submit}>
+      <div className="auth-layout container">
+        <header className="auth-intro">
+          <a href="#/" className="hero-link"><span aria-hidden="true">←</span> Về trang việc làm</a>
+          <h1>{register ? "Tạo tài khoản LOCCV" : "Đăng nhập vào LOCCV"}</h1>
+          <p>{register ? "Chọn vai trò phù hợp để bắt đầu tìm việc hoặc đăng tin tuyển dụng." : "Truy cập lại hồ sơ ứng tuyển hoặc không gian quản lý tuyển dụng của bạn."}</p>
+        </header>
+      <section className="auth-card" aria-label={register ? "Thông tin đăng ký" : "Thông tin đăng nhập"}>
+        <form onSubmit={submit} aria-busy={busy}>
           {register && (
             <>
               <label>
@@ -157,6 +156,7 @@ export function AuthPage({ register }: { register: boolean }) {
           </a>
         </p>
       </section>
+      </div>
     </main>
   );
 }

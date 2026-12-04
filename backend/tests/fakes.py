@@ -5,6 +5,8 @@ from docx import Document
 from fastapi import HTTPException, Request
 
 from backend.auth import Identity
+from backend.rubric import derive_criteria
+from backend.schemas import AIResult, InterviewQuestion, RequirementMatch
 
 IDENTITIES = {
     "candidate": Identity("candidate-1", "candidate@example.invalid", "candidate", "Ứng viên thử"),
@@ -19,6 +21,32 @@ def fake_identity(request: Request):
     if token not in IDENTITIES:
         raise HTTPException(401, "Phiên đăng nhập không hợp lệ.")
     return IDENTITIES[token]
+
+
+async def fake_analysis(text, snapshot, model):
+    criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
+    if not criteria:
+        criteria, _ = derive_criteria(snapshot or {"title": "Vị trí tuyển dụng", "requirements": [text.splitlines()[0]]})
+    return AIResult(
+        extractedSkills=["React"],
+        requirementMatches=[
+            RequirementMatch(
+                requirementId=row["id"], evidence=[text.splitlines()[0]], missing=[],
+                explanation="Unit test response.", status="met",
+            )
+            for row in criteria
+        ],
+        strengths=["Có kinh nghiệm phù hợp với yêu cầu vị trí."],
+        concerns=["Cần phỏng vấn để xác minh thêm chi tiết dự án."],
+        interviewQuestions=[
+            InterviewQuestion(
+                requirementId=criteria[0]["id"],
+                question="Bạn có thể chia sẻ thêm về dự án React gần nhất của mình?",
+                purpose="Xác minh vai trò và mức độ đóng góp thực tế.",
+            )
+        ],
+        summary="Unit test response.",
+    )
 
 
 class MemoryStorage:

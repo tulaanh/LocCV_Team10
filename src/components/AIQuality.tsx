@@ -50,7 +50,7 @@ export function RecruitmentInsights({ jobId, revision, version, cache, onAccessD
   }, [jobId, version, cache, cacheKey, onAccessDenied]);
   if (!data) return (
     <section className="recruitment-overview" aria-label="Tổng quan vị trí tuyển dụng" aria-busy={!error}>
-      <div className="overview-header"><div><span className="section-kicker">TỔNG QUAN VỊ TRÍ</span><h2>Hành trình của từng hồ sơ</h2></div><span className="live-label">Dữ liệu từ hệ thống</span></div>
+      <div className="overview-header"><h2>Tổng quan hồ sơ</h2></div>
       {error ? <div className="overview-error"><ErrorNotice message={error} /></div> : <>
         <span className="sr-only" role="status">Đang tải tổng quan vị trí…</span>
         <div className="overview-numbers" aria-hidden="true">
@@ -65,11 +65,8 @@ export function RecruitmentInsights({ jobId, revision, version, cache, onAccessD
   return (
     <section className="recruitment-overview" aria-label="Tổng quan vị trí tuyển dụng">
       <div className="overview-header">
-        <div>
-          <span className="section-kicker">TỔNG QUAN VỊ TRÍ</span>
-          <h2>Hành trình của từng hồ sơ</h2>
-        </div>
-        <span className="live-label">{refreshing ? "Đang cập nhật dữ liệu…" : "Dữ liệu từ hệ thống"}</span>
+        <h2>Tổng quan hồ sơ</h2>
+        {refreshing && <span className="live-label" role="status">Đang cập nhật dữ liệu…</span>}
       </div>
       {error && <div className="overview-error"><ErrorNotice message={error} /></div>}
       <div className="overview-numbers">

@@ -1,10 +1,5 @@
 /* Shared visual refinements, including account and recruiter workspaces. */
 :root {
-  --ink: #183c32;
-  --muted: #566e63;
-  --green: #087b52;
-  --line: #dce7e0;
-  --paper: #f5f8f5;
   color: var(--ink);
   background: var(--paper);
   line-height: 1.55;
@@ -27,43 +22,21 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .account > a:last-child:not(.account-name) { background: #e8f3ec; padding: 10px 18px; border: 1px solid #d3e6da; border-radius: 9px; }
 .hero { padding: 64px 0 28px; background: #103e33; }
 .hero::before { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(#b6d2c21a 1px, transparent 1px); background-size: 24px 24px; mask-image: linear-gradient(to right, transparent, #000); }
-.hero-layout { display: grid; grid-template-columns: 1.25fr 1fr; gap: 72px; align-items: center; }
 .hero-copy { text-align: left; }
-.hero-kicker { font-size: 10px; letter-spacing: 2px; color: #c1e4d2; }
 .hero h1 { font-size: clamp(32px, 3.25vw, 48px); line-height: 1.3; letter-spacing: -1.9px; margin: 20px 0; }
 .hero h1 em { color: #b8e4b3; }
 .hero-copy > p { font-size: 14px; max-width: 410px; line-height: 1.9; color: #c7dcd1; }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; margin-top: 28px; font-size: 12px; color: #d0e0d7; }
 .hero-link { border-bottom: 1px solid #92b6a3; padding-bottom: 6px; color: #fff; font-weight: 600; }
 .hero-link span { margin-left: 20px; }
-.journey-card { background: #f4f8ee; color: var(--ink); border-radius: 22px; padding: 28px 30px 22px; position: relative; }
-.journey-heading { display: flex; gap: 18px; align-items: flex-start; }
-.journey-icon { background: #d5e9c9; border-radius: 14px; display: grid; place-items: center; width: 46px; height: 46px; flex: none; font-size: 28px; }
-.journey-heading > div > span { font-size: 9px; letter-spacing: 1.6px; font-weight: 700; color: #5b745a; }
-.journey-heading h2 { font-size: 21px; line-height: 1.5; letter-spacing: -.6px; margin: 8px 0 0; }
-.journey-steps { list-style: none; margin: 22px 0; padding: 0; }
-.journey-steps li { display: flex; gap: 16px; align-items: baseline; padding: 12px 0; border-top: 1px solid #dce6d7; }
-.journey-steps li > span { font-size: 11px; font-weight: 700; color: #698462; font-variant-numeric: tabular-nums; }
-.journey-steps strong { font-size: 12px; }
-.journey-steps p { font-size: 11px; margin: 4px 0 0; color: #60765e; }
-.journey-note { display: flex; gap: 9px; font-size: 10px; color: #567253; }
-.journey-note > span { color: var(--green); }
 .searchbar { max-width: none; margin: 40px 0 0; border: 1px solid #dbe7df; border-radius: 14px; padding: 9px; box-shadow: 0 8px 22px #05281d14; }
 .searchbar input, .searchbar select { font-size: 13px; min-height: 40px; }
 .searchbar input:focus-visible, .searchbar select:focus-visible { outline: 2px solid #087b52; outline-offset: 4px; }
 .searchbar .primary { min-height: 50px; font-size: 13px; }
 .hero-saved { padding: 42px 0; }
-.hero-saved .hero-layout { grid-template-columns: 1fr; }
 .hero-saved h1 { font-size: 36px; margin: 10px 0; }
 .jobs-section { padding: 44px 0 58px; scroll-margin-top: 24px; background: var(--paper); }
-.skill-explorer { background: #edf3e9; border-color: #dbe5d4; border-radius: 16px; box-shadow: none; padding: 26px 30px; gap: 40px; margin-bottom: 42px; }
-.skill-explorer h2 { font-size: 22px; margin: 6px 0; }
-.skill-explorer p { font-size: 12px; margin: 8px 0; }
-.skill-explorer small { color: #50694e; }
-.skill-input input { padding: 14px; border-color: #c8d8c4; font-size: 13px; }
 .section-heading { margin-bottom: 22px; }
 .section-heading h2 { font-size: 28px; }
-.demo-badge { font-size: 11px; background: #e6ede5; color: #51694f; border-radius: 20px; padding: 8px 14px; }
 .filter-row { gap: 16px; align-items: flex-start; }
 .filter-label { padding-top: 12px; }
 .filter-row > .text-button { white-space: nowrap; font-size: 11px; margin-left: auto; padding-top: 12px; }
@@ -89,19 +62,9 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .job-skills span { font-size: 10px; color: #516b5b; border: 1px solid #e0e8e2; border-radius: 5px; padding: 3px 7px; }
 .job-bottom { font-size: 10px; color: #617766; gap: 12px; align-items: center; }
 .job-bottom > span:last-child { white-space: nowrap; color: #267547; }
-.compare-choice { font-size: 11px; padding: 12px 22px; line-height: 1.6; color: #536c59; }
-.compare-choice input { width: 16px; height: 16px; }
 .empty { border: 1px dashed #cad9ce; padding: 40px 20px; }
 .empty h3 { font-size: 17px; }
 .empty p { font-size: 13px; color: #5d7465; margin-bottom: 24px; }
-.tools-section { padding: 0 0 56px; background: var(--paper); }
-.feature { padding: 32px; border-radius: 16px; }
-.feature h3 { font-size: 24px; }
-.feature p { font-size: 13px; line-height: 1.8; opacity: .85; }
-.feature a { font-size: 12px; padding: 8px 0; }
-.feature > span { font-size: 10px; }
-.feature-dark { background: #183e32; }
-.feature-light { background: #e3edda; }
 .footer-inner { color: #5d7465; font-size: 11px; }
 .workspace-heading h1 { font-size: 32px; }
 .panel, .detail-card { border-color: var(--line); border-radius: 16px; }
@@ -133,8 +96,6 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .criterion-bar { width: 100%; height: 8px; accent-color: var(--green); display: block; margin: 12px 0; }
 .review-note { font-size: 12px; line-height: 1.8; color: #526b59; background: #f2f6ef; padding: 14px 18px; border-radius: 10px; }
 @media (max-width: 1000px) {
-  .hero-layout { gap: 30px; }
-  .journey-card { padding: 24px; }
   .top-inner { gap: 28px; }
   .top-inner nav { gap: 18px; }
   .account { gap: 12px; }
@@ -148,18 +109,13 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
   .top-inner nav { width: 100%; order: 3; height: auto; gap: 22px; overflow-x: auto; }
   .top-inner nav a { padding: 8px 0; font-size: 12px; white-space: nowrap; }
   .hero { padding-top: 36px; }
-  .hero-layout { grid-template-columns: 1fr; gap: 28px; }
   .hero h1 { font-size: 36px; }
   .hero-copy > p { max-width: none; font-size: 13px; }
-  .hero-actions { margin-top: 20px; }
-  .journey-card { display: none; }
   .searchbar { margin-top: 28px; }
-  .skill-explorer { grid-template-columns: 1fr; gap: 16px; padding: 22px; }
   .filter-row { display: flex; }
   .filter-row .filter-label { width: 100%; padding: 0; margin: 0; }
   .filter-row .chips { flex-basis: 100%; }
   .filter-row > .text-button { padding: 2px 0 0; margin: 0; }
-  .demo-badge { display: none; }
   .job-selector { max-height: 300px; }
   .detail-sidebar { position: static; }
   .detail-heading h1 { font-size: 23px; }
@@ -171,22 +127,14 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
   .top-inner nav { justify-content: flex-start; }
   .account { gap: 12px; }
   .hero h1 { font-size: 31px; letter-spacing: -1.2px; }
-  .hero-kicker { font-size: 9px; }
-  .hero-actions { gap: 18px; font-size: 11px; }
   .searchbar { padding: 8px; }
   .searchbar input, .searchbar select { font-size: 13px; min-height: 32px; }
   .searchbar label { padding: 8px; min-width: 0; }
   .jobs-section { padding-top: 26px; }
-  .skill-explorer { margin-bottom: 32px; }
-  .skill-explorer h2 { font-size: 21px; }
-  .skill-input input { font-size: 16px; }
   .section-heading h2 { font-size: 25px; }
   .chips button { min-height: 40px; padding: 8px 11px; }
   .job-grid { gap: 14px; }
   .job-card { padding: 20px; }
-  .compare-choice { padding: 13px 20px; }
-  .feature { padding: 26px; }
-  .feature h3 { font-size: 22px; }
   .panel, .detail-card { padding: 20px; }
   .workspace { padding-top: 28px; }
   .service-status { padding: 18px; }
@@ -198,12 +146,6 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 }
 
 /* Product clarity and the human verification workspace. */
-.trust-strip { display: grid; grid-template-columns: repeat(3,1fr); gap: 36px; padding-top: 30px; padding-bottom: 30px; border-bottom: 1px solid var(--line); }
-.trust-strip > * { display: flex; flex-direction: column; gap: 8px; }
-.trust-strip span { font-size: 10px; letter-spacing: 1.2px; color: #617362; }
-.trust-strip strong { font-size: 14px; font-weight: 650; }
-.trust-strip p { margin: 0; font-size: 12px; color: var(--muted); }
-.trust-strip > a:hover strong { color: var(--green); }
 .footer-links { display: flex; gap: 24px; flex-wrap: wrap; }
 .recruitment-overview { border: 1px solid #cddfd4; border-radius: 18px; background: #fff; overflow: hidden; }
 .overview-error { padding: 0 26px 20px; }
@@ -266,8 +208,6 @@ button:not(.text-button, .apply-close), .primary, .secondary { min-height: 42px;
 .guide-faq details p { color: #526c5b; max-width: 840px; line-height: 1.9; font-size: 14px; }
 @media (max-width: 1000px) { .overview-numbers { grid-template-columns: repeat(2,minmax(0,1fr)); } .pipeline { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; padding: 12px 16px; } .top-inner { gap: 24px; } .top-inner nav { gap: 18px; } }
 @media (max-width: 640px) {
-  .trust-strip { grid-template-columns: 1fr; gap: 22px; padding-top: 24px; padding-bottom: 24px; }
-  .trust-strip > * { border-left: 2px solid #bed2b8; padding-left: 16px; }
   .overview-header { padding: 20px 18px 0; flex-wrap: wrap; }
   .overview-numbers { padding: 20px 18px; gap: 24px 16px; }
   .overview-numbers strong { font-size: 28px; }

@@ -4,17 +4,12 @@ import type { Job } from "../types";
 
 export function SkillExplorer({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return <section className="skill-explorer" aria-labelledby="skill-heading">
-    <div>
-      <span className="section-kicker">CAREER LAB · THỬ NGAY</span>
-      <h2 id="skill-heading">Bạn có kỹ năng. Đâu là cơ hội?</h2>
-      <p>Nhập kỹ năng, khám phá phần đã khớp và điều cần bổ sung ở mỗi công việc.</p>
-      <small>Đối chiếu từ khóa trên tin tuyển dụng, không phải điểm AI hay kết luận tuyển dụng. Dữ liệu nhập chỉ dùng trong trang này.</small>
-    </div>
+    <h2 id="skill-heading">Đối chiếu kỹ năng</h2>
     <div className="skill-input">
       <label htmlFor="discovery-skills">Kỹ năng của bạn</label>
-      <input id="discovery-skills" value={value} maxLength={500}
+      <input id="discovery-skills" aria-describedby="discovery-skills-help" value={value} maxLength={500}
         onChange={event => onChange(event.target.value)} placeholder="Ví dụ: React, TypeScript, SQL" />
-      <span>Ngăn cách bằng dấu phẩy · Hỗ trợ JS, TS, ReactJS</span>
+      <span id="discovery-skills-help">Nhập kỹ năng cách nhau bằng dấu phẩy. Kết quả so khớp dựa trên từ khóa trong tin.</span>
       {value && <button className="text-button" onClick={() => onChange("")}>Xóa kỹ năng</button>}
     </div>
   </section>;
@@ -34,8 +29,7 @@ export function SkillCoverage({ job, skills }: { job: Job; skills: string[] }) {
 export function JobComparison({ jobs, skills, onClose, onRemove }: {
   jobs: Job[]; skills: string[]; onClose: () => void; onRemove: (id: string) => void;
 }) {
-  return <Modal title="So sánh cơ hội của bạn" onClose={onClose}>
-    <p className="comparison-intro">Đặt các cơ hội cạnh nhau để chọn bước tiếp theo phù hợp với bạn.</p>
+  return <Modal title="So sánh cơ hội của bạn" onClose={onClose} wide>
     <div className="comparison-grid">
       {jobs.map(job => <article className="comparison-card" key={job.id}>
         <span className="section-kicker">{job.category}</span>

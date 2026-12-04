@@ -2,27 +2,21 @@ export function AIGuidePage() {
   return (
     <main className="workspace container ai-guide">
       <header className="guide-hero">
-        <span className="section-kicker">HIỂU CÁCH HỒ SƠ ĐƯỢC SÀNG LỌC</span>
         <h1>
           AI trích bằng chứng.
           <br />
           <em>Quyết định thuộc về HR.</em>
         </h1>
         <p>
-          Không chấm điểm cảm tính. Mỗi hồ sơ được đối chiếu theo tiêu chí Bắt buộc và Ưu tiên giống quy trình của bộ phận tuyển dụng thực tế.
+          Mỗi CV được đối chiếu theo tiêu chí Bắt buộc và Ưu tiên. Nhà tuyển dụng đọc bằng chứng và quyết định trạng thái hồ sơ.
         </p>
-        <a className="secondary" href="#/">
-          Khám phá việc làm ↗
+        <a className="secondary" href="#/privacy">
+          Xem điều khoản dữ liệu ↗
         </a>
       </header>
       <section className="guide-process">
         <div>
-          <span className="section-kicker">QUY TRÌNH SÀNG LỌC HR</span>
-          <h2>
-            Tiêu chí rõ ràng,
-            <br />
-            đối chiếu có cơ sở.
-          </h2>
+          <h2>Quy trình sàng lọc</h2>
           <p>
             Nhà tuyển dụng phân tách yêu cầu thành nhóm <strong>Bắt buộc (Must-have)</strong> và{" "}
             <strong>Ưu tiên (Nice-to-have)</strong> (hoặc hệ thống tự tách từ JD).
@@ -62,12 +56,7 @@ export function AIGuidePage() {
       </section>
       <section className="guide-explainer">
         <div>
-          <span className="section-kicker">PHÂN LOẠI TẤT ĐỊNH</span>
-          <h2>
-            Đạt đủ Must-have →
-            <br />
-            Đề xuất phỏng vấn.
-          </h2>
+          <h2>Cách phân loại hồ sơ</h2>
           <p>
             Hệ thống phân loại hoàn toàn theo quy tắc cố định dựa trên kết quả đối chiếu tiêu chí:
             đạt 100% tiêu chí bắt buộc → <strong>Đề xuất phỏng vấn</strong>;
@@ -105,8 +94,7 @@ export function AIGuidePage() {
         </div>
       </section>
       <section className="guide-faq">
-        <span className="section-kicker">NHỮNG ĐIỀU CẦN BIẾT</span>
-        <h2>Kiểm chứng, không phỏng đoán</h2>
+        <h2>Câu hỏi thường gặp</h2>
         <details>
           <summary>Vì sao hệ thống bỏ chấm điểm /100?</summary>
           <p>

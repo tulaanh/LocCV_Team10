@@ -10,27 +10,7 @@ from backend.auth import get_identity
 from backend.config import Settings
 from backend.database import Base
 from backend.main import create_app
-from backend.rubric import derive_criteria
-from backend.schemas import AIResult, InterviewQuestion, RequirementMatch
-from .fakes import MemoryStorage, docx_bytes, fake_identity
-
-
-async def unit_test_response(text, snapshot, model):
-    """Deterministic response used exclusively by isolated unit tests."""
-    criteria = snapshot.get("criteria") or snapshot.get("rubric") or []
-    if not criteria:
-        criteria, _ = derive_criteria(snapshot or {"title": "Vị trí tuyển dụng", "requirements": [text.splitlines()[0]]})
-    return AIResult(
-        extractedSkills=["React"],
-        requirementMatches=[RequirementMatch(requirementId=row["id"], evidence=[text.splitlines()[0]],
-            missing=[], explanation="Unit test response.", status="met") for row in criteria],
-        strengths=["Có kinh nghiệm phù hợp với yêu cầu vị trí."],
-        concerns=["Cần phỏng vấn để xác minh thêm chi tiết dự án."],
-        interviewQuestions=[InterviewQuestion(requirementId=criteria[0]["id"],
-            question="Bạn có thể chia sẻ thêm về dự án React gần nhất của mình?",
-            purpose="Xác minh vai trò và mức độ đóng góp thực tế.")],
-        summary="Unit test response.",
-    )
+from .fakes import MemoryStorage, docx_bytes, fake_analysis, fake_identity
 
 
 @pytest.fixture
@@ -49,7 +29,7 @@ def app(tmp_path):
     Base.metadata.create_all(application.state.engine)
     application.dependency_overrides[get_identity] = fake_identity
     application.state.storage = MemoryStorage()
-    application.state.analyzer = SimpleNamespace(analyze=AsyncMock(side_effect=unit_test_response))
+    application.state.analyzer = SimpleNamespace(analyze=AsyncMock(side_effect=fake_analysis))
     return application
 
 

@@ -109,18 +109,19 @@ export function JobDetail({ id }: { id: string }) {
   return (
     <main className="detail-page">
       <div className="detail-wrap">
-        <div className="breadcrumbs">
-          <a href="#/">Việc làm</a> / Chi tiết tuyển dụng
-        </div>
+        <nav className="breadcrumbs" aria-label="Vị trí trong trang">
+          <a href="#/">Việc làm</a><span aria-hidden="true">/</span><span aria-current="page">Chi tiết tuyển dụng</span>
+        </nav>
         <ErrorNotice message={error} />
         {!job && !error && <Loading />}
         {job && (
           <div className="detail-layout">
             <div className="detail-main">
               <section className="detail-card detail-heading">
-                <span className="detail-label">
-                  {job.isOpen ? "ĐANG TUYỂN DỤNG" : "ĐÃ ĐÓNG TUYỂN DỤNG"}
-                </span>
+                <div className="detail-heading-meta">
+                  <span className="detail-company">{job.company}</span>
+                  <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+                </div>
                 <h1>{job.title}</h1>
                 <p className="detail-salary">{job.salary}</p>
                 <div className="detail-facts">
@@ -143,7 +144,7 @@ export function JobDetail({ id }: { id: string }) {
                       {appliedApp ? (
                         <a
                           className="primary"
-                          href={`#/history?applicationId=${encodeURIComponent(appliedApp.id)}`}
+                          href={`#/history/${encodeURIComponent(appliedApp.id)}`}
                         >
                           Đã ứng tuyển · Xem hồ sơ
                         </a>
@@ -153,7 +154,7 @@ export function JobDetail({ id }: { id: string }) {
                           disabled={!job.isOpen || checkingJob}
                           onClick={() => setOpen(true)}
                         >
-                          {checkingJob && !error ? "Đang kiểm tra…" : "Ứng tuyển ngay"}
+                          {!job.isOpen ? "Tin đã đóng" : checkingJob && !error ? "Đang kiểm tra…" : "Ứng tuyển ngay"}
                         </button>
                       )}
                       <button
@@ -162,13 +163,12 @@ export function JobDetail({ id }: { id: string }) {
                         aria-pressed={saved}
                         onClick={() => void toggleSave()}
                       >
-                        {saved ? "♥ Đã lưu tin" : "♡ Lưu tin"}
+                        <span aria-hidden="true">{saved ? "♥" : "♡"}</span> {saved ? "Đã lưu tin" : "Lưu tin"}
                       </button>
                     </>
                   ) : !user ? (
-                    <a className="primary" href="#/login">
-                      Đăng nhập để ứng tuyển
-                    </a>
+                    job.isOpen ? <a className="primary" href="#/login">Đăng nhập để ứng tuyển</a>
+                      : <p className="muted">Tin này đã ngừng nhận hồ sơ.</p>
                   ) : (
                     <a className="primary" href="#/recruiter">
                       Quản lý tuyển dụng
@@ -363,7 +363,7 @@ function ApplyForm({
       </div>
     );
   return (
-    <form className="stack-form" onSubmit={submit}>
+    <form className="stack-form apply-form" onSubmit={submit} aria-busy={busy}>
       {!savedCVsLoaded ? (
         <Loading />
       ) : (
@@ -397,7 +397,7 @@ function ApplyForm({
         </p>
       )}
       <label>
-        Thư giới thiệu
+        Thư giới thiệu <span className="field-optional">(không bắt buộc)</span>
         <textarea
           maxLength={1000}
           value={cover}
@@ -406,6 +406,8 @@ function ApplyForm({
         />
         <small>{cover.length}/1000 ký tự</small>
       </label>
+      <fieldset className="consent-fields">
+      <legend>Chia sẻ dữ liệu</legend>
       <label className="check-row">
         <input
           type="checkbox"
@@ -413,8 +415,7 @@ function ApplyForm({
           onChange={(event) => setAI(event.target.checked)}
         />
         <span>
-          Tôi cho phép gửi nội dung CV đến {aiService} để đối chiếu với yêu cầu tuyển
-          dụng.
+          Tôi cho phép gửi nội dung CV đến {aiService} để đối chiếu với yêu cầu tuyển dụng (không bắt buộc).
         </span>
       </label>
       {aiEnabled === false && <p className="notice">Phân tích AI đang tạm dừng. Bạn vẫn có thể gửi hồ sơ để nhà tuyển dụng xem xét thủ công; hồ sơ có đồng ý AI sẽ chờ khi dịch vụ được bật lại.</p>}
@@ -434,9 +435,9 @@ function ApplyForm({
         </span>
       </label>
       <p className="muted">
-        Website đồ án: ưu tiên sử dụng CV giả lập. Kết quả sàng lọc AI hỗ trợ xem xét, không
-        tự quyết định tuyển dụng.
+        Ưu tiên dùng CV giả lập trên website đồ án. Nhà tuyển dụng quyết định kết quả ứng tuyển.
       </p>
+      </fieldset>
       <ErrorNotice message={error} />
       {busy && <p className="submit-progress" role="status"><span className="loading-dot" aria-hidden="true" />{stage === "upload" ? "Đang tải và đọc CV. File scan có thể cần thêm thời gian để nhận dạng chữ." : "Đang gửi hồ sơ đến nhà tuyển dụng…"}</p>}
       <button className="primary" disabled={busy}>

@@ -99,22 +99,31 @@ export function NotificationBell({ role }: { role: "candidate" | "recruiter" }) 
   }
   const count = data?.unreadCount ?? 0;
   return <>
-    <button className="notification-bell" aria-label={`Thông báo, ${count} chưa đọc`} aria-haspopup="dialog"
+    <button type="button" className="notification-bell" aria-label={`Thông báo, ${count} chưa đọc`} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => { setOpen(true); setToast(""); }}>
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /></svg>
-      {count > 0 && <span className="notification-count">{count > 99 ? "99+" : count}</span>}
+      {count > 0 && <span className="notification-count" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
     </button>
     {createPortal(<>
       {toast && <div className="notification-toast" role="status">{toast}</div>}
       {open && <Modal title="Thông báo" onClose={close}>
         <ErrorNotice message={error} />
+        {error && <button type="button" className="secondary" onClick={() => {
+          setError("");
+          setVersion(current => current + 1);
+        }}>Tải lại thông báo</button>}
         {(!data || data.page !== page) && !error && <Loading />}
         {data?.page === page && <>
-          {data.items.length === 0 && <p>Bạn chưa có thông báo.</p>}
-          {data.items.map(item => <button key={item.id} className="notice-item" disabled={reading} onClick={() => void view(item)}>
-            <strong>{message(item)}</strong>
-            <small>{new Date(item.createdAt).toLocaleString("vi-VN")} · {item.readAt ? "Đã đọc" : "Chưa đọc"}</small>
-          </button>)}
+          {data.items.length === 0 ? <p className="empty">Bạn chưa có thông báo.</p> : (
+            <ul className="notification-list">
+              {data.items.map(item => <li key={item.id}>
+                <button type="button" className="notice-item" data-unread={!item.readAt} disabled={reading} onClick={() => void view(item)}>
+                  <strong>{message(item)}</strong>
+                  <small><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString("vi-VN")}</time><span>{item.readAt ? "Đã đọc" : "Chưa đọc"}</span></small>
+                </button>
+              </li>)}
+            </ul>
+          )}
           <Pager data={data} onPage={setPage} />
         </>}
       </Modal>}

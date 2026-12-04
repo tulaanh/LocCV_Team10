@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthProvider, useAuth } from "./auth";
-import { Header, ErrorNotice, Loading, Logo } from "./components/Common";
+import { Header, ErrorNotice, Loading, Logo, PageNotice } from "./components/Common";
 import { JobDetail } from "./JobDetail";
 import { JobsPage } from "./pages/JobsPage";
 import { RecruiterCache } from "./lib/recruiterCache";
@@ -9,6 +9,7 @@ import "./style.css";
 import "./workspace.css";
 import "./discovery.css";
 import "./refinement.css";
+import "./interface.css";
 
 const AuthPage = lazy(() => import("./pages/AuthPage").then(module => ({ default: module.AuthPage })));
 const HistoryPage = lazy(() => import("./pages/AccountPages").then(module => ({ default: module.HistoryPage })));
@@ -44,16 +45,21 @@ function App() {
     content = <AuthPage key={path} register={path === "/register"} />;
   else if (path.startsWith("/jobs/")) {
     try { content = <JobDetail key={path} id={decodeURIComponent(path.slice(6))} />; }
-    catch { content = <main className="workspace container"><div className="empty" role="alert"><h1>Liên kết không hợp lệ</h1><p>Địa chỉ tin tuyển dụng bị sai định dạng.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>; }
+    catch { content = <PageNotice title="Liên kết không hợp lệ" message="Địa chỉ tin tuyển dụng bị sai định dạng." />; }
   }
   else if (path === "/profile") content = <ProfilePage onCompanyChange={() => recruiterCache.clear()} />;
-  else if (path === "/recruiter" || focusedRecruiter)
-    content =
-      user?.role === "recruiter" ? (
-        <RecruiterPage key={user.id} cache={recruiterCache} focusedJobId={focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined} focusedApplicationId={focusedRecruiter?.[2]} />
-      ) : (
-        <div className="empty">Chức năng dành cho nhà tuyển dụng.</div>
-      );
+  else if (path === "/recruiter" || focusedRecruiter) {
+    if (user?.role !== "recruiter") {
+      content = <PageNotice title="Chức năng dành cho nhà tuyển dụng" message="Tài khoản ứng viên có thể tìm việc và theo dõi hồ sơ đã nộp." />;
+    } else {
+      try {
+        const focusedJobId = focusedRecruiter ? decodeURIComponent(focusedRecruiter[1]) : undefined;
+        content = <RecruiterPage key={user.id} cache={recruiterCache} focusedJobId={focusedJobId} focusedApplicationId={focusedRecruiter?.[2]} />;
+      } catch {
+        content = <PageNotice title="Liên kết không hợp lệ" message="Địa chỉ hồ sơ tuyển dụng bị sai định dạng." />;
+      }
+    }
+  }
   else if (path === "/history" || focusedApplication || path === "/saved")
     content =
       user?.role === "candidate" ? (
@@ -63,19 +69,21 @@ function App() {
           <JobsPage key="saved" saved />
         )
       ) : (
-        <div className="empty">Chức năng dành cho ứng viên.</div>
+        <PageNotice title="Chức năng dành cho ứng viên" message="Hồ sơ đã nộp và tin đã lưu hiển thị trong tài khoản ứng viên." />
       );
   else if (path === "/ai-guide") content = <AIGuidePage />;
   else if (path === "/privacy")
     content = (
-      <main className="workspace container">
-        <article className="panel">
-          <h1>Điều khoản sử dụng dữ liệu</h1>
+      <main className="workspace container privacy-page">
+        <header className="workspace-heading"><h1>Điều khoản sử dụng dữ liệu</h1></header>
+        <article className="panel reading-panel">
+          <h2>Khi bạn nộp hồ sơ</h2>
           <p>
             LOCCV là website đồ án, ưu tiên CV giả lập. Khi ứng tuyển, bạn đồng
             ý cung cấp CV, thông tin liên hệ và thư giới thiệu cho chủ tin tuyển
             dụng.
           </p>
+          <h2>Phân tích CV bằng AI</h2>
           <p>
             Phân tích AI là tùy chọn. Khi được cho phép, văn bản CV được gửi đến{" "}
             {aiService} để đối chiếu tiêu chí tuyển dụng và trích dẫn bằng chứng.{" "}
@@ -87,6 +95,7 @@ function App() {
               Chính sách Gemini
             </a>.</>}
           </p>
+          <h2>Lưu trữ và quyền truy cập</h2>
           <p>
             CV được lưu trong kho riêng tư; chủ CV và nhà tuyển dụng nhận hồ sơ
             mới có quyền tải. Liên kết tải hết hạn sau 60 giây. Kết quả AI không
@@ -100,23 +109,18 @@ function App() {
       </main>
     );
   else if (path === "/" || path === "") content = <JobsPage key="jobs" />;
-  else content = <main className="workspace container"><div className="empty"><h1>Không tìm thấy trang</h1><p>Đường dẫn này chưa có trong hệ thống.</p><a className="secondary" href="#/">Về trang việc làm</a></div></main>;
+  else content = <PageNotice title="Không tìm thấy trang" message="Đường dẫn này chưa có trong hệ thống." />;
   return (
     <>
       <Header path={path} />
-      {error && (
-        <div className="container">
-          <ErrorNotice message={error} />
-        </div>
-      )}
-      <Suspense fallback={<Loading />}>{content}</Suspense>
+      <div className="route-content" id="main-content" tabIndex={-1}>
+        {error && <div className="container"><ErrorNotice message={error} /></div>}
+        <Suspense fallback={<Loading />}>{content}</Suspense>
+      </div>
       <footer>
         <div className="container footer-inner">
-          <div>
-            <Logo />
-            <p>Cùng bạn tìm kiếm bước tiếp theo trong sự nghiệp.</p>
-          </div>
-          <div className="footer-links"><a href="#/ai-guide">Hiểu cách AI đánh giá</a><a href="#/privacy">Điều khoản dữ liệu · Đồ án LOCCV</a></div>
+          <a href="#/" aria-label="LOCCV về trang việc làm"><Logo /></a>
+          <nav className="footer-links" aria-label="Thông tin LOCCV"><a href="#/ai-guide">Hiểu cách AI đánh giá</a><a href="#/privacy">Điều khoản dữ liệu</a></nav>
         </div>
       </footer>
     </>

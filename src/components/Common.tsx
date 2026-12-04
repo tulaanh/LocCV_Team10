@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NotificationBell } from "./NotificationBell";
 import { useAuth } from "../auth";
 import type { JobCardData, Page } from "../types";
@@ -14,37 +14,76 @@ export function Logo() {
 export function Header({ path = "/" }: { path?: string }) {
   const { user, loading, headerUser, logout } = useAuth();
   const displayUser = user ?? headerUser;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const header = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => setMenuOpen(false), [path]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !header.current?.contains(event.target)) setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [menuOpen]);
+
+  const links = [
+    { href: "#/", label: "Việc làm", active: !path || path === "/" || path.startsWith("/jobs/") },
+    { href: "#/ai-guide", label: "Về AI", active: path === "/ai-guide" },
+  ];
+  if (displayUser?.role === "candidate") {
+    links.push(
+      { href: "#/history", label: "Hồ sơ đã nộp", active: path === "/history" || path.startsWith("/history/") },
+      { href: "#/saved", label: "Tin đã lưu", active: path === "/saved" },
+    );
+  }
+  if (displayUser?.role === "recruiter") {
+    links.push({ href: "#/recruiter", label: "Quản lý tuyển dụng", active: path === "/recruiter" || path.startsWith("/recruiter/") });
+  }
+  function signOut() {
+    setMenuOpen(false);
+    setLogoutError("");
+    void logout().catch((error: Error) => setLogoutError(error.message));
+  }
+
   return (
-    <header className="topbar">
+    <header ref={header} className="topbar" onKeyDown={event => {
+      if (event.key !== "Escape" || !menuOpen || event.defaultPrevented) return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    }} onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+    }}>
+      <a className="skip-link" href="#main-content" onClick={event => {
+        event.preventDefault();
+        document.getElementById("main-content")?.focus();
+      }}>Đến nội dung chính</a>
       <div className="top-inner">
-        <a href="#/" className="brand-link" aria-label="LOCCV trang chủ">
+        <a href="#/" className="brand-link" aria-label="LOCCV trang chủ" onClick={() => setMenuOpen(false)}>
           <Logo />
         </a>
-        <nav aria-label="Điều hướng chính">
-          <a href="#/" aria-current={path === "/" || path.startsWith("/jobs/") ? "page" : undefined}>Việc làm</a>
-          <a href="#/ai-guide" aria-current={path === "/ai-guide" ? "page" : undefined}>Về AI</a>
-          {displayUser?.role === "candidate" && (
-            <>
-              <a href="#/history" aria-current={path === "/history" ? "page" : undefined}>Hồ sơ đã nộp</a>
-              <a href="#/saved" aria-current={path === "/saved" ? "page" : undefined}>Tin đã lưu</a>
-            </>
-          )}
-          {displayUser?.role === "recruiter" && (
-            <a href="#/recruiter" aria-current={path === "/recruiter" ? "page" : undefined}>Quản lý tuyển dụng</a>
-          )}
+        <button ref={menuButton} className="nav-toggle" type="button" aria-expanded={menuOpen}
+          aria-controls="primary-navigation" onClick={() => setMenuOpen(open => !open)}>
+          <span className="nav-toggle-icon" aria-hidden="true" /> Menu
+        </button>
+        <nav id="primary-navigation" className="primary-nav" aria-label="Điều hướng chính" data-open={menuOpen}>
+          {links.map(link => <a key={link.href} href={link.href} aria-current={link.active ? "page" : undefined}
+            onClick={() => setMenuOpen(false)}>{link.label}</a>)}
+          {user && <button className="mobile-logout" type="button" onClick={signOut}>Đăng xuất</button>}
+          {!loading && !user && <>
+            <a className="mobile-nav-link" href="#/register" onClick={() => setMenuOpen(false)}>Đăng ký</a>
+            <a className="mobile-nav-link" href="#/recruiter" onClick={() => setMenuOpen(false)}>Dành cho nhà tuyển dụng</a>
+          </>}
         </nav>
-        <div className="account">
+        <div className="account" onFocus={() => setMenuOpen(false)}>
           {user ? (
             <>
               <NotificationBell key={user.id} role={user.role} />
               <a className="account-name" href="#/profile" aria-label="Hồ sơ tài khoản" aria-current={path === "/profile" ? "page" : undefined}>
                 <span className="account-full-name">{user.name || user.email}</span><span className="account-short-name">Hồ sơ</span>
               </a>
-              <button
-                onClick={() => {
-                  void logout().catch((error) => window.alert(error.message));
-                }}
-              >
+              <button className="account-logout" type="button" onClick={signOut}>
                 Đăng xuất
               </button>
             </>
@@ -56,14 +95,15 @@ export function Header({ path = "/" }: { path?: string }) {
             <span className="account-skeleton" aria-hidden="true" />
           ) : (
             <>
-              <a href="#/login">Đăng nhập</a>
-              <a className="text-button" href="#/register">
+              <a className="account-login" href="#/login">Đăng nhập</a>
+              <a className="account-register" href="#/register">
                 Đăng ký
               </a>
             </>
           )}
         </div>
       </div>
+      {logoutError && <div className="container"><ErrorNotice message={logoutError} /></div>}
     </header>
   );
 }
@@ -77,9 +117,20 @@ export function ErrorNotice({ message }: { message: string }) {
 export function Loading() {
   return (
     <div className="empty" role="status">
+      <span className="loading-dot" aria-hidden="true" />
       Đang tải dữ liệu…
     </div>
   );
+}
+
+export function PageNotice({ title, message }: { title: string; message: string }) {
+  return <main className="workspace container">
+    <section className="page-notice">
+      <h1>{title}</h1>
+      <p>{message}</p>
+      <a className="secondary" href="#/">Về trang việc làm</a>
+    </section>
+  </main>;
 }
 export function Pager({
   data,
@@ -131,7 +182,7 @@ export function JobCard({ job }: { job: JobCardData }) {
       </div>}
       <div className="job-bottom">
         <span>{job.category}</span>
-        <span>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+        <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
       </div>
     </a>
   );
@@ -160,9 +211,9 @@ export function Modal({
       if (event.key !== "Tab" || !dialog.current) return;
       const controls = Array.from(
         dialog.current.querySelectorAll<HTMLElement>(
-          "button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]",
+          "button:not(:disabled),input:not(:disabled):not([type=hidden]),textarea:not(:disabled),select:not(:disabled),a[href],summary",
         ),
-      );
+      ).filter(control => control.tabIndex >= 0 && control.getClientRects().length > 0);
       const first = controls[0],
         last = controls[controls.length - 1];
       if (!first) {

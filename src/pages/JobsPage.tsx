@@ -60,48 +60,27 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     setPage(1);
     setFilters({ ...filters, q: query.trim(), location });
   }
+  function chooseCategory(category: string) {
+    setFilters(previous => ({ ...previous, category }));
+    setPage(1);
+  }
   return (
-    <main>
+    <main className="jobs-page">
       <section className={`hero ${saved ? "hero-saved" : ""}`}>
         <div className="container hero-content">
-          <div className="hero-layout">
           <div className="hero-copy">
-            <span className="hero-kicker">CƠ HỘI MỚI, HÀNH TRÌNH MỚI</span>
-            <h1>
-              {saved ? (
-                "Cơ hội bạn đã lưu."
-              ) : (
-                <>
-                  Tìm việc phù hợp,
-                  <br />
-                  <em>vững bước tương lai.</em>
-                </>
-              )}
-            </h1>
-            <p>Khám phá công việc và gửi hồ sơ trực tiếp đến nhà tuyển dụng.</p>
-            {!saved && <div className="hero-actions">
-              <a href="#opportunities" className="hero-link" onClick={event => {
-                event.preventDefault();
-                document.getElementById("opportunities")?.scrollIntoView({ behavior: "smooth" });
-              }}>Khám phá cơ hội <span aria-hidden="true">↓</span></a>
-              <a href="#/recruiter">Bạn đang tìm nhân tài? ↗</a>
-            </div>}
-          </div>
-          {!saved && <aside className="journey-card" aria-label="Cách LOCCV hỗ trợ bạn">
-            <div className="journey-heading"><span className="journey-icon" aria-hidden="true">↗</span><div><span>YOUR NEXT CHAPTER</span><h2>Một bước gần hơn<br />đến công việc phù hợp.</h2></div></div>
-            <ol className="journey-steps">
-              <li><span>01</span><div><strong>Khám phá thế mạnh</strong><p>Đối chiếu kỹ năng với từng vị trí.</p></div></li>
-              <li><span>02</span><div><strong>Chọn cơ hội của bạn</strong><p>So sánh công việc trước khi ứng tuyển.</p></div></li>
-              <li><span>03</span><div><strong>Để hồ sơ lên tiếng</strong><p>Gửi CV và theo dõi hành trình ứng tuyển.</p></div></li>
-            </ol>
-            <div className="journey-note"><span aria-hidden="true">✳</span> AI hỗ trợ đối chiếu. Con người quyết định.</div>
-          </aside>}
+            <div>
+              <h1>{saved ? "Tin đã lưu" : <>Tìm việc <em>phù hợp với bạn</em></>}</h1>
+              <p>{saved ? "Xem lại và so sánh những vị trí bạn quan tâm." : "Tìm theo vị trí và địa điểm, so sánh yêu cầu rồi ứng tuyển trực tiếp."}</p>
+            </div>
+            <a className="hero-link" href={saved ? "#/" : "#/recruiter"}>
+              {saved ? "Khám phá việc làm" : "Dành cho nhà tuyển dụng"} <span aria-hidden="true">↗</span>
+            </a>
           </div>
           {!saved && (
             <form className="searchbar" onSubmit={search}>
               <label className="search-field">
-                <span aria-hidden="true">⌕</span>
-                <span className="sr-only">Tìm kiếm việc làm</span>
+                <span className="search-label">Tìm kiếm việc làm</span>
                 <input
                   maxLength={100}
                   value={query}
@@ -109,70 +88,49 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                   placeholder="Vị trí, công ty hoặc ngành nghề"
                 />
               </label>
-              <div className="location-field"><ChoiceSelect compact label="Địa điểm" value={location} onChange={setLocation} options={locations.map(value => ({ value, label: value }))} /></div>
-              <button className="primary">Tìm kiếm ↗</button>
+              <div className="location-field"><ChoiceSelect label="Địa điểm" value={location} onChange={setLocation} options={locations.map(value => ({ value, label: value }))} /></div>
+              <button className="primary">Tìm kiếm <span aria-hidden="true">↗</span></button>
             </form>
           )}
         </div>
       </section>
-      {!saved && <section className="trust-strip container" aria-label="Cách LOCCV hỗ trợ tuyển dụng"><div><span>01 / KHÁM PHÁ</span><strong>Cơ hội theo thế mạnh</strong><p>So sánh yêu cầu, chọn bước đi tiếp theo.</p></div><div><span>02 / THẤU HIỂU</span><strong>Sàng lọc đi cùng bằng chứng</strong><p>Tiêu chí bắt buộc và ưu tiên được đối chiếu kèm trích dẫn từ CV.</p></div><a href="#/ai-guide"><span>03 / KIỂM CHỨNG</span><strong>Con người giữ quyền quyết định ↗</strong><p>Tìm hiểu cách đọc và xác minh kết quả AI.</p></a></section>}
       <section className="jobs-section" id="opportunities">
         <div className="container">
-          <SkillExplorer value={skillInput} onChange={setSkillInput} />
-          <div className="section-heading">
-            <div>
-              <span className="section-kicker">CƠ HỘI DÀNH CHO BẠN</span>
-              <h2>
-                {saved ? "Tin đã lưu" : "Khám phá việc làm"}{" "}
-                <span className="heading-dot">.</span>
-              </h2>
-            </div>
-            <span className="demo-badge">LOCCV · Kết nối tương lai</span>
-          </div>
-          {!saved && (
-            <div className="filter-row">
-              <span className="filter-label">Ngành nghề</span>
-              <div className="chips">
-                {categories.map((item) => (
-                  <button
-                    className={filters.category === item ? "active" : ""}
-                    aria-pressed={filters.category === item}
-                    key={item}
-                    onClick={() => {
-                      setFilters({ ...filters, category: item });
+          <div className="job-board">
+            <aside className="job-filters" aria-label="Tìm và đối chiếu việc làm">
+              {!saved && (
+                <div className="filter-row">
+                  <div className="filter-heading">
+                    <h2>Ngành nghề</h2>
+                    <button className="text-button" onClick={() => {
+                      setQuery("");
+                      setLocation("Tất cả địa điểm");
+                      setFilters({ q: "", location: "Tất cả địa điểm", category: "Tất cả" });
                       setPage(1);
-                    }}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-              <button
-                className="text-button"
-                onClick={() => {
-                  setQuery("");
-                  setLocation("Tất cả địa điểm");
-                  setFilters({
-                    q: "",
-                    location: "Tất cả địa điểm",
-                    category: "Tất cả",
-                  });
-                  setPage(1);
-                }}
-              >
-                Xóa bộ lọc
-              </button>
-            </div>
-          )}
-          <ErrorNotice message={error} />
-          {error && !loading && <button className="secondary" onClick={() => setFilters(previous => ({ ...previous }))}>Thử tải lại việc làm</button>}
-          {loading && !data ? (
-            <Loading />
-          ) : data && (
-            data && (
+                    }}>Xóa bộ lọc</button>
+                  </div>
+                  <div className="chips">
+                    {categories.map(item => <button key={item}
+                      className={filters.category === item ? "active" : ""}
+                      aria-pressed={filters.category === item}
+                      onClick={() => chooseCategory(item)}>{item}</button>)}
+                  </div>
+                  <div className="category-choice">
+                    <ChoiceSelect compact label="Ngành nghề" value={filters.category} onChange={chooseCategory}
+                      options={categories.map(value => ({ value, label: value }))} />
+                  </div>
+                </div>
+              )}
+              <SkillExplorer value={skillInput} onChange={setSkillInput} />
+            </aside>
+            <div className="job-feed">
+              <div className="section-heading"><h2>{saved ? "Danh sách việc làm" : "Khám phá việc làm"}</h2></div>
+              <ErrorNotice message={error} />
+              {error && !loading && <button className="secondary" onClick={() => setFilters(previous => ({ ...previous }))}>Thử tải lại việc làm</button>}
+              {loading && !data ? <Loading /> : data && (
               <div aria-busy={loading}>
                 {(loading || error) && <p className="muted" role="status">{loading ? "Đang tải kết quả mới; hiển thị kết quả trước đó." : "Đang hiển thị kết quả trước đó."}</p>}
-                <div className="results-line" role="status"><span><strong>{data.total}</strong> việc làm{resultQuery && ` cho “${resultQuery}”`}</span><span>Khám phá · So sánh · Ứng tuyển</span></div>
+                <p className="results-line" role="status"><span><strong>{data.total}</strong> việc làm{resultQuery && ` cho “${resultQuery}”`}</span></p>
                 {data.items.length ? (
                   <div className="job-grid">
                     {data.items.map((job) => (
@@ -186,7 +144,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                               if (event.target.checked) setCompared(previous => previous.length < 3 && !previous.some(item => item.id === job.id) ? [...previous, job] : previous);
                               else removeComparison(job.id);
                             }} />
-                          So sánh {job.title}
+                          So sánh<span className="sr-only"> {job.title}</span>
                         </label>
                       </div>
                     ))}
@@ -196,8 +154,9 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
                 )}
                 <Pager data={data} onPage={setPage} />
               </div>
-            )
-          )}
+              )}
+            </div>
+          </div>
         </div>
       </section>
       {!!compared.length && <aside className="compare-tray" aria-label="Danh sách so sánh">
@@ -213,34 +172,6 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
           if (compared.length <= 1) setShowComparison(false);
           removeComparison(id);
         }} />}
-      {!saved && (
-        <section className="tools-section">
-          <div className="container">
-            <div className="feature-grid">
-              <div className="feature feature-dark">
-                <span>DÀNH CHO ỨNG VIÊN</span>
-                <h3>
-                  Cơ hội mới bắt đầu
-                  <br />
-                  từ hồ sơ của bạn.
-                </h3>
-                <p>Ứng tuyển, lưu việc và theo dõi hồ sơ ở một nơi.</p>
-                <a href="#/history">Hồ sơ đã nộp ↗</a>
-              </div>
-              <div className="feature feature-light">
-                <span>DÀNH CHO NHÀ TUYỂN DỤNG</span>
-                <h3>
-                  Tìm người phù hợp
-                  <br />
-                  với AI.
-                </h3>
-                <p>Đối chiếu kỹ năng, kinh nghiệm và bằng chứng từ CV.</p>
-                <a href="#/recruiter">Quản lý tuyển dụng ↗</a>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
     </main>
   );
 }

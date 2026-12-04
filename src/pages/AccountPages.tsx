@@ -95,12 +95,11 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
     }
   }
   return (
-    <main className="workspace container">
-      <h1>Hồ sơ đã nộp</h1>
-      <p className="muted">
-        Theo dõi trạng thái xét duyệt và kết quả phân tích của từng hồ sơ.
-      </p>
-      {applicationId && <a className="text-button" href="#/history">Xem tất cả hồ sơ đã nộp</a>}
+    <main className="workspace container history-page">
+      <header className="workspace-heading">
+        <div><h1>Hồ sơ đã nộp</h1><p className="muted">Theo dõi tiến độ xét duyệt và kết quả phân tích của từng hồ sơ.</p></div>
+        <a className="secondary" href={applicationId ? "#/history" : "#/"}>{applicationId ? "Xem tất cả hồ sơ đã nộp" : "Tìm việc làm"}</a>
+      </header>
       <ErrorNotice message={error} />
       {message && <p className="success-note" role="status">{message}</p>}
       {!data && !error && <Loading />}
@@ -108,18 +107,19 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
         <>
           <div className="application-list">
             {data.items.map((item) => (
-              <article className="panel" key={item.id}>
+              <article className="panel history-card" key={item.id}>
                 <div className="panel-heading">
                   <div>
                     <a href={`#/jobs/${item.jobId}`}>
                       <h2>{item.jobTitle}</h2>
                     </a>
-                    <p className="muted">{dateLabel(item.createdAt)}</p>
+                    <p className="muted">Đã nộp {dateLabel(item.createdAt)}</p>
                   </div>
 
                 </div>
                 <ApplicationProgress item={item} />
-                <p>{item.cv.filename}</p>
+                <div className="history-file">
+                <p><span className="cv-document-icon" aria-hidden="true">CV</span> <span>{item.cv.filename}</span></p>
                 <div className="button-row">
                   <button
                     type="button"
@@ -145,6 +145,7 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
                     Rút hồ sơ
                   </button>
                 </div>
+                </div>
                 <p className="muted">
                   {!item.aiConsent
                     ? "Bạn đã chọn xem xét thủ công."
@@ -161,11 +162,9 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
             ))}
           </div>
           {!data.items.length && (
-            applicationId ? <div className="empty">Không tìm thấy hồ sơ.</div> : <div className="empty">
-              Bạn chưa nộp hồ sơ.{" "}
-              <a className="text-button" href="#/">
-                Khám phá việc làm
-              </a>
+            <div className="empty">
+              <h2>{applicationId ? "Không tìm thấy hồ sơ" : "Bạn chưa nộp hồ sơ"}</h2>
+              <p>{applicationId ? "Quay lại danh sách để xem các hồ sơ hiện có." : "Tìm việc làm phù hợp rồi gửi CV trực tiếp đến nhà tuyển dụng."}</p>
             </div>
           )}
           <Pager data={data} onPage={setPage} />
@@ -249,29 +248,55 @@ export function ProfilePage({ onCompanyChange }: { onCompanyChange: () => void }
     finally { setBusy(false); }
   }
   return <main className="workspace container account-profile">
-    <header className="profile-hero"><span className="profile-avatar" aria-hidden="true">{(user?.name || user?.email || "CV").split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
-      <div><span className="section-kicker">{candidate ? "KHÔNG GIAN ỨNG VIÊN" : "TÀI KHOẢN NHÀ TUYỂN DỤNG"}</span><h1>{candidate ? "Hồ sơ ứng viên" : "Hồ sơ nhà tuyển dụng"}</h1><p>{candidate ? "Giới thiệu chuyên môn và chuẩn bị CV cho cơ hội tiếp theo." : "Quản lý thông tin người phụ trách và hình ảnh doanh nghiệp."}</p></div>
+    <header className="profile-hero">
+      <span className="profile-avatar" aria-hidden="true">{(user?.name || user?.email || "CV").split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
+      <div><h1>{candidate ? "Hồ sơ ứng viên" : "Hồ sơ nhà tuyển dụng"}</h1><p>{candidate ? "Cập nhật chuyên môn, thông tin liên hệ và CV của bạn." : "Quản lý thông tin người phụ trách và doanh nghiệp."}</p></div>
       <a className="secondary" href={candidate ? "#/history" : "#/recruiter"}>{candidate ? "Theo dõi ứng tuyển ↗" : "Đến không gian tuyển dụng ↗"}</a>
     </header>
     <ErrorNotice message={error} />{message && <p className="success-note" role="status">{message}</p>}
-    <div className="account-layout"><aside className="profile-sidebar"><section className="panel"><span className="section-kicker">THÔNG TIN TÀI KHOẢN</span><h2>{user?.name || "Tài khoản của bạn"}</h2><p className="profile-email">{user?.email}</p><span className="profile-role">{candidate ? "Ứng viên" : "Nhà tuyển dụng"}</span>
-      <p className="muted">Email đăng nhập do tài khoản xác thực quản lý. Cập nhật thông tin liên hệ và giới thiệu ở bên cạnh.</p>
-      <nav aria-label="Lối tắt tài khoản">{candidate ? <><a href="#/">Khám phá việc làm ↗</a><a href="#/saved">Việc làm đã lưu ↗</a></> : <><a href="#/recruiter">Quản lý tin và hồ sơ ↗</a><button type="button" className="text-button" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>Cập nhật doanh nghiệp ↗</button></>}<a href="#/privacy">Quyền riêng tư và dữ liệu ↗</a></nav>
-    </section></aside>
-    <div className="profile-main"><section className="panel"><div className="panel-heading"><div><span className="section-kicker">GIỚI THIỆU BẢN THÂN</span><h2>{candidate ? "Thông tin và chuyên môn" : "Thông tin người phụ trách"}</h2></div></div>
-      <form className="stack-form" onSubmit={save}><div className="form-grid"><label>Họ và tên<input required maxLength={120} autoComplete="name" value={draft.name} onChange={e => field("name", e.target.value)} /></label><label>Số điện thoại<input type="tel" maxLength={40} autoComplete="tel" value={draft.phone} onChange={e => field("phone", e.target.value)} /></label></div>
+    <div className="account-layout">
+    <aside className="profile-sidebar panel">
+      <h2>{user?.name || "Tài khoản của bạn"}</h2>
+      <p className="profile-email">{user?.email}</p>
+      <span className="profile-role">{candidate ? "Ứng viên" : "Nhà tuyển dụng"}</span>
+      <nav aria-label="Lối tắt tài khoản">
+        {candidate ? <><a href="#/">Khám phá việc làm ↗</a><a href="#/saved">Việc làm đã lưu ↗</a></> : <>
+          <a href="#/recruiter">Quản lý tin và hồ sơ ↗</a>
+          <button type="button" className="text-button" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>Cập nhật doanh nghiệp ↗</button>
+        </>}
+        <a href="#/privacy">Quyền riêng tư và dữ liệu ↗</a>
+      </nav>
+    </aside>
+    <div className="profile-main">
+    <section className="panel">
+      <h2>{candidate ? "Thông tin và chuyên môn" : "Thông tin người phụ trách"}</h2>
+      <form className="stack-form" onSubmit={save} aria-busy={busy}>
+        <div className="form-grid">
+          <label>Họ và tên<input required maxLength={120} autoComplete="name" value={draft.name} onChange={e => field("name", e.target.value)} /></label>
+          <label>Số điện thoại<input type="tel" maxLength={40} autoComplete="tel" value={draft.phone} onChange={e => field("phone", e.target.value)} /></label>
+        </div>
         <label>{candidate ? "Vị trí mong muốn / chuyên môn" : "Chức danh / bộ phận"}<input maxLength={160} value={draft.headline} onChange={e => field("headline", e.target.value)} placeholder={candidate ? "Ví dụ: Frontend Developer · React, TypeScript" : "Ví dụ: Chuyên viên tuyển dụng · Phòng nhân sự"} /></label>
         <label>{candidate ? "Khu vực làm việc mong muốn" : "Khu vực phụ trách"}<input maxLength={120} value={draft.location} onChange={e => field("location", e.target.value)} placeholder="Ví dụ: Hà Nội" /></label>
         <label>{candidate ? "Giới thiệu ngắn" : "Giới thiệu vai trò"}<textarea rows={4} maxLength={1500} value={draft.bio} onChange={e => field("bio", e.target.value)} placeholder={candidate ? "Tóm tắt kinh nghiệm, thế mạnh và định hướng nghề nghiệp của bạn…" : "Giới thiệu lĩnh vực tuyển dụng và vai trò của bạn trong doanh nghiệp…"} /><small>{draft.bio.length}/1.500 ký tự · Thông tin này không tự thay nội dung CV hoặc yêu cầu công việc.</small></label>
         <button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thông tin"}</button>
       </form>
     </section>
-    {candidate ? <section className="panel"><div className="panel-heading"><div><span className="section-kicker">SẴN SÀNG ỨNG TUYỂN</span><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2></div></div>
+    {candidate ? <section className="panel"><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2>
       <p className="muted">Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
       <FilePicker label="Tải thêm CV" disabled={busy} resetAfterPick onFiles={files => void upload(files[0])} />
       {!cvs && !error && <Loading />}
-      {cvs && <>{cvs.items.length ? <ul className="cv-library">{cvs.items.map(cv => <li key={cv.id}><span className="cv-document-icon" aria-hidden="true">CV</span><span className="cv-library-name"><span>{cv.filename}</span><small>Đã thêm {dateLabel(cv.createdAt)}</small></span><div className="button-row"><button className="text-button" onClick={() => void downloadCV(cv.id).catch(reason => setError(reason.message))}>Tải xuống</button><button className="danger-button" disabled={busy} onClick={() => void remove(cv.id)}>Xóa</button></div></li>)}</ul> : <div className="library-empty"><strong>Chuẩn bị hồ sơ cho cơ hội tiếp theo</strong><p>Thêm CV đầu tiên của bạn bằng nút chọn tệp phía trên.</p></div>}<Pager data={cvs} onPage={setPage} /></>}
-    </section> : <section className="panel"><div className="panel-heading"><div><span className="section-kicker">HÌNH ẢNH NHÀ TUYỂN DỤNG</span><h2>Doanh nghiệp của bạn</h2></div><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
+      {cvs && <>
+        {cvs.items.length ? <ul className="cv-library">{cvs.items.map(cv => <li key={cv.id}>
+          <span className="cv-document-icon" aria-hidden="true">CV</span>
+          <span className="cv-library-name"><span>{cv.filename}</span><small>Đã thêm {dateLabel(cv.createdAt)}</small></span>
+          <div className="button-row">
+            <button className="text-button" onClick={() => void downloadCV(cv.id).catch(reason => setError(reason.message))}>Tải xuống</button>
+            <button className="danger-button" disabled={busy} onClick={() => void remove(cv.id)}>Xóa</button>
+          </div>
+        </li>)}</ul> : <div className="library-empty"><strong>Bạn chưa lưu CV</strong><p>Thêm CV đầu tiên bằng nút chọn tệp phía trên.</p></div>}
+        <Pager data={cvs} onPage={setPage} />
+      </>}
+    </section> : <section className="panel"><div className="panel-heading"><h2>Doanh nghiệp của bạn</h2><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
       {!companyLoaded && !error && <Loading />}
       {companyLoaded && (company ? <><h3>{company.name}</h3><p className="company-description">{company.info || "Bổ sung giới thiệu để ứng viên hiểu về doanh nghiệp."}</p><dl className="company-facts">{company.industry && <div><dt>Lĩnh vực</dt><dd>{company.industry}</dd></div>}{company.size && <div><dt>Quy mô</dt><dd>{company.size} nhân sự</dd></div>}{company.location && <div><dt>Địa điểm</dt><dd>{company.location}</dd></div>}{company.website && <div><dt>Website</dt><dd><a href={company.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}</dl></> : <p className="muted">Tạo hồ sơ doanh nghiệp để bắt đầu đăng tin. CV ứng viên được quản lý theo từng tin trong không gian tuyển dụng.</p>)}
     </section>}

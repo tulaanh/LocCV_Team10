@@ -67,6 +67,8 @@ npm run test:e2e
 
 Playwright chạy frontend đã build với SQLite tạm, xác thực và lưu file giả lập **chỉ trong test server**. AI trong test server dùng Gemini thật theo `GEMINI_API_KEY` và `GEMINI_MODEL` trong `.env`; các ca có phân tích CV cần mạng, khóa hợp lệ và có thể tiêu hạn mức hoặc phát sinh phí. Hạn mức trong cơ sở dữ liệu tạm tách khỏi hạn mức của ứng dụng chính. Kết quả AI có thể thay đổi giữa các lần chạy. Không deploy `backend.tests.e2e_server`. Video/screenshot nằm trong `test-results/` và `artifacts/`.
 
+Để kiểm thử giao diện bằng phản hồi AI cố định, đặt `$env:LOCCV_E2E_FAKE_AI = "1"` trước khi chạy Playwright.
+
 Tạo dữ liệu và đo AI thật:
 
 ```powershell

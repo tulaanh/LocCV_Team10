@@ -72,7 +72,7 @@ test('comparison selection survives search filters on desktop', async ({page}) =
   await page.getByRole('checkbox', {name: 'So sánh Thiết kế đồ họa', exact: true}).check();
   await page.screenshot({path: 'artifacts/career-lab-desktop.png', fullPage: true});
   await page.getByRole('textbox', {name: 'Tìm kiếm việc làm'}).fill('React');
-  await page.getByRole('button', {name: 'Tìm kiếm ↗'}).click();
+  await page.getByRole('button', {name: 'Tìm kiếm', exact: true}).click();
   await expect(page.locator('.discovery-card')).toHaveCount(1);
   await page.getByRole('button', {name: 'So sánh ngay'}).click();
   await expect(page.getByRole('dialog').getByRole('heading', {name: 'Thiết kế đồ họa'})).toBeVisible();
@@ -96,8 +96,28 @@ async function login(page: Page, role: 'candidate' | 'recruiter') {
   await page.getByLabel('Email', {exact: true}).fill(`${role}@example.invalid`);
   await page.getByLabel('Mật khẩu', {exact: true}).fill('SyntheticPassword123!');
   await page.getByRole('button', {name: 'Đăng nhập', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Đăng xuất'})).toBeVisible();
+  await expect(page.getByRole('button', {name: /^Thông báo,/})).toBeVisible();
 }
+
+test('mobile menu supports keyboard navigation and restores focus on Escape', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto('/');
+  const menu = page.getByRole('button', {name: 'Menu', exact: true});
+  const navigation = page.getByRole('navigation', {name: 'Điều hướng chính'});
+  await expect(navigation).toBeHidden();
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(navigation.getByRole('link', {name: 'Việc làm', exact: true})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(navigation).toBeHidden();
+  await menu.press('Enter');
+  await navigation.getByRole('link', {name: 'Về AI', exact: true}).click();
+  await expect(page).toHaveURL(/#\/ai-guide$/);
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+});
 
 for (const viewport of [{width: 1440, height: 1000}, {width: 390, height: 844}]) {
   test(`recruiter loading reserves space at ${viewport.width}px`, async ({page}) => {
@@ -245,6 +265,7 @@ test('an expired recruiter session is cleared and the same account can sign in a
 test('recruiter can generate and review a JD from selected skills on mobile', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await login(page, 'recruiter');
+  await page.getByRole('button', {name: 'Menu', exact: true}).click();
   await page.getByRole('link', {name: 'Quản lý tuyển dụng', exact: true}).first().click();
   await page.getByRole('button', {name: '+ Đăng tin', exact: true}).click();
   const chooser = page.getByRole('dialog', {name: 'Chọn cách đăng tin'});
@@ -454,8 +475,8 @@ test('candidate uploads, applies, sees history and saves a job', async ({page}) 
   await login(page, 'candidate');
   await page.goto('/#/jobs/frontend-react');
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: '♡ Lưu tin'}).click();
-  await expect(page.getByRole('button', {name: '♥ Đã lưu tin'})).toBeVisible();
+  await page.getByRole('button', {name: 'Lưu tin', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Đã lưu tin', exact: true})).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', {name: 'Ứng tuyển ngay'}).click();
   await page.getByLabel('Chọn CV', {exact: true}).setInputFiles(path.resolve('artifacts/fixtures/candidate.docx'));
   await page.getByRole('textbox', {name: /Thư giới thiệu/}).fill('Tôi có kinh nghiệm React và TypeScript phù hợp.');
@@ -470,6 +491,10 @@ test('candidate uploads, applies, sees history and saves a job', async ({page}) 
   await page.screenshot({path: 'artifacts/candidate-history.png', fullPage: true});
   await page.getByRole('link', {name: 'Tin đã lưu', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React'})).toBeVisible();
+  await page.getByRole('link', {name: /Lập trình viên Frontend React/}).click();
+  await page.getByRole('link', {name: 'Đã ứng tuyển · Xem hồ sơ'}).click();
+  await expect(page).toHaveURL(/#\/history\/[a-z0-9-]+$/i);
+  await expect(page.getByText('candidate.docx', {exact: true})).toBeVisible();
 });
 
 test('recruiter creates a job, imports a mixed batch, reviews scores and exports', async ({page}) => {
@@ -535,8 +560,12 @@ test('mobile search remains usable and login is required for private pages', asy
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/');
   await page.getByRole('textbox', {name: 'Tìm kiếm việc làm'}).fill('React');
-  await page.getByRole('button', {name: 'Tìm kiếm ↗'}).click();
+  await page.getByRole('button', {name: 'Tìm kiếm', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Lập trình viên Frontend React'})).toBeVisible();
+  const category = page.getByRole('combobox', {name: 'Ngành nghề', exact: true});
+  await category.click();
+  await page.getByRole('option', {name: 'Công nghệ thông tin', exact: true}).click();
+  await expect(category).toHaveText('Công nghệ thông tin');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({path: 'artifacts/mobile-search.png', fullPage: true});
   await page.goto('/#/history');
@@ -555,7 +584,7 @@ test('a failed search labels previous results and can be retried', async ({page}
     } else await route.continue();
   });
   await page.getByRole('textbox', {name: 'Tìm kiếm việc làm'}).fill('React');
-  await page.getByRole('button', {name: 'Tìm kiếm ↗'}).click();
+  await page.getByRole('button', {name: 'Tìm kiếm', exact: true}).click();
   await expect(page.getByRole('alert')).toContainText('Tìm kiếm đang gián đoạn.');
   await expect(page.getByText('Đang hiển thị kết quả trước đó.', {exact: true})).toBeVisible();
   await expect(page.locator('.discovery-card')).toHaveCount(previousCount);
