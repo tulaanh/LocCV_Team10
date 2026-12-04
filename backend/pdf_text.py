@@ -3,6 +3,7 @@ import io
 import json
 import math
 import sys
+from collections import Counter
 from contextlib import closing
 
 from backend.text_clean import clean_extracted_text, text_quality_issues
@@ -18,6 +19,53 @@ class PDFTextError(Exception):
 
 def meaningful_length(text):
     return sum(character.isalnum() for character in text)
+
+
+def _read_native_columns(textpage, text: str, page_bounds) -> str:
+    """Recover column order when a native text layer interleaves rows across a gutter."""
+    page_left, _, page_right, _ = page_bounds
+    width = page_right - page_left
+    count = textpage.count_rects()
+    if not 6 <= count <= 500 or width <= 0:
+        return text
+
+    def read_region(group):
+        x_min, y_min, x_max, y_max = zip(*group)
+        return textpage.get_text_bounded(min(x_min), min(y_min), max(x_max), max(y_max)).strip()
+
+    rects = [textpage.get_rect(index) for index in range(count)]
+    gutter = width * 0.015
+    for percent in range(25, 76, 2):
+        split = page_left + width * percent / 100
+        left = [rect for rect in rects if rect[2] <= split - gutter]
+        right = [rect for rect in rects if rect[0] >= split + gutter]
+        if len(left) < 3 or len(right) < 3:
+            continue
+        column_top = min(max(rect[3] for rect in left), max(rect[3] for rect in right))
+        column_bottom = max(min(rect[1] for rect in left), min(rect[1] for rect in right))
+        if column_bottom >= column_top or any(
+            sum(rect[1] < column_top and rect[3] > column_bottom for rect in group) < 3
+            for group in (left, right)
+        ):
+            continue
+        spanning = [rect for rect in rects if rect[2] > split - gutter and rect[0] < split + gutter]
+        top = max(rect[3] for rect in left + right)
+        bottom = min(rect[1] for rect in left + right)
+        above = [rect for rect in spanning if rect[1] >= top]
+        below = [rect for rect in spanning if rect[3] <= bottom]
+        if len(above) + len(below) != len(spanning):
+            continue
+
+        # Date-only sidebars often belong to individual rows, rather than a second column.
+        left_text, right_text = read_region(left), read_region(right)
+        if min(sum(char.isalpha() for char in column) for column in (left_text, right_text)) < 20:
+            continue
+        reordered = "\n\n".join(chunk for chunk in (
+            read_region(above) if above else "", left_text, right_text, read_region(below) if below else "",
+        ) if chunk)
+        if Counter("".join(reordered.split())) == Counter("".join(text.split())):
+            return reordered
+    return text
 
 
 def order_ocr_results(results, image_width: int) -> list[str]:
@@ -69,7 +117,7 @@ def _pick_better_text(primary: str, fallback: str) -> str:
     p_issues, f_issues = text_quality_issues(primary), text_quality_issues(fallback)
     if p_len < 30:
         return fallback if f_len > p_len else primary
-    if p_issues >= 3 and f_len >= 30 and f_issues < p_issues:
+    if p_issues >= 3 and f_len >= max(30, p_len * 0.7) and f_issues < p_issues:
         return fallback
     return primary
 
@@ -94,6 +142,11 @@ def read_pdf(content):
                     if textpage.count_chars() > MAX_TEXT:
                         raise PDFTextError("CV vượt 30.000 ký tự; vui lòng rút gọn.")
                     text = textpage.get_text_range() or ""
+                    if meaningful_length(text) >= 30 and text_quality_issues(text) < 3:
+                        try:
+                            text = _read_native_columns(textpage, text, page.get_bbox())
+                        except pdfium.PdfiumError:
+                            pass
 
                 if meaningful_length(text) < 30 or text_quality_issues(text) >= 3:
                     try:
@@ -102,7 +155,7 @@ def read_pdf(content):
                         alt = ""
                     text = _pick_better_text(text, alt)
 
-                if meaningful_length(text) < 30:
+                if meaningful_length(text) < 30 or text_quality_issues(text) >= 3:
                     width, height = page.get_size()
                     if (not all(math.isfinite(value) and 0 < value <= 20_000 for value in (width, height))
                             or max(width, height) / min(width, height) > 20):
@@ -125,8 +178,7 @@ def read_pdf(content):
                             import numpy as np
                             results, _ = engine(np.array(image))
                             recovered = "\n".join(order_ocr_results(results, image.width))
-                            if meaningful_length(recovered) > meaningful_length(text):
-                                text = recovered
+                            text = _pick_better_text(text, recovered)
                     finally:
                         bitmap.close()
 

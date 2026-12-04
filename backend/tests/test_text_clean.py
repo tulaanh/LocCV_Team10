@@ -143,6 +143,16 @@ def test_validate_evidence_handles_real_skl7_bullet_and_punctuation_variants():
     assert validated.requirementMatches[0].status == "met"
 
 
+def test_validate_evidence_handles_pdf_ligatures_soft_hyphens_and_inline_bullets():
+    text = "Built ofﬁce software in Type\u00ad\nScript.\n- 2022 – 2024\n- Worked on code reviews."
+    snapshot = {"criteria": [{"id": "SKL-7", "importance": "preferred"}]}
+    quote = "Built office software in TypeScript. • 2022–2024 • Worked on code reviews."
+    assert "office software in TypeScript" in clean_extracted_text(text)
+    validate_evidence(_make_result([quote]), text, snapshot)
+    with pytest.raises(ValueError, match="Unsupported requirement evidence"):
+        validate_evidence(_make_result([quote.replace("2024", "2025")]), text, snapshot)
+
+
 def test_validate_evidence_still_rejects_fabricated_or_altered_quotes():
     cleaned_cv = redact_contacts(
         "- Quản lý trực tiếp nhóm gồm 3 Data Engineers trong 2 năm.\n"

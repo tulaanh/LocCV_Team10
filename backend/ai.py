@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from textwrap import wrap
 
 import httpx
 from pydantic import ValidationError
@@ -91,6 +92,14 @@ interviewQuestions: tối đa 5 câu hỏi phỏng vấn / phone-screen ngắn g
 summary: tóm tắt 2–3 câu giúp HR đọc nhanh trong 30 giây về mức độ đáp ứng yêu cầu, không đưa quyết định nhận/loại.
 """
 
+EVIDENCE_RETRY_INSTRUCTION = """
+Ở lần này, trường cv là bảng mã dòng và nội dung tương ứng. Riêng trường evidence phải chứa mã dòng
+có thật trong bảng (ví dụ ["L2", "L5"]). Máy chủ sẽ lấy nguyên văn theo mã, nên chỉ trả mã dòng.
+Chọn các dòng trực tiếp chứng minh nhận định, tối đa 3 mã cho mỗi tiêu chí. Nếu dòng bị lỗi OCR đến mức
+không thể xác định nội dung hoặc không có dòng đủ chứng minh, dùng not_evidenced, để evidence là []
+và ghi điều cần xác minh trong missing. Không suy đoán con số, mốc thời gian hoặc kỹ năng không đọc rõ.
+"""
+
 
 def job_snapshot(job):
     criteria, criteria_source = derive_criteria(job)
@@ -158,12 +167,12 @@ def reserve_ai_request(sessions, settings):
         db.commit()
 
 
-def _norm_compare(value: str) -> str:
-    return normalize_for_evidence(value)
+class InvalidEvidence(ValueError):
+    pass
 
 
 def validate_evidence(result: AIResult, text: str, snapshot=None):
-    normalized = _norm_compare(text)
+    normalized = normalize_for_evidence(text)
     criteria = (snapshot or {}).get("criteria") or (snapshot or {}).get("rubric") or []
     if criteria:
         evaluate_screening(result.requirementMatches, criteria)
@@ -171,15 +180,15 @@ def validate_evidence(result: AIResult, text: str, snapshot=None):
     for match in result.requirementMatches:
         if match.status == "not_evidenced":
             if match.evidence:
-                raise ValueError("Missing-evidence status cannot cite supporting text")
+                raise InvalidEvidence("Missing-evidence status cannot cite supporting text")
         elif not match.evidence:
-            raise ValueError("Requirement decision without evidence")
+            raise InvalidEvidence("Requirement decision without evidence")
         if match.status != "met" and not match.missing:
             raise ValueError("Unmet requirement needs verification details")
         for quote in match.evidence:
-            normalized_quote = _norm_compare(quote)
+            normalized_quote = normalize_for_evidence(quote)
             if not any(char.isalnum() for char in normalized_quote) or normalized_quote not in normalized:
-                raise ValueError("Unsupported requirement evidence")
+                raise InvalidEvidence("Unsupported requirement evidence")
     for question in result.interviewQuestions:
         if question.requirementId and valid_ids and question.requirementId not in valid_ids:
             raise ValueError("Interview question references unknown criterion")
@@ -265,6 +274,23 @@ class GeminiAnalyzer:
 
     async def analyze(self, text, snapshot, model):
         return await self._generate_json(model, SYSTEM_PROMPT, {"job": snapshot, "cv": text}, AIResult)
+
+    async def retry_with_evidence(self, text, snapshot, model):
+        # Keep each reference short and preserve the original characters for verification.
+        segments = (
+            segment for line in text.splitlines()
+            for segment in wrap(line, width=500, expand_tabs=False, replace_whitespace=False, break_on_hyphens=False)
+        )
+        cv_lines = {f"L{index}": segment for index, segment in enumerate(segments, start=1)}
+        result = await self._generate_json(
+            model, SYSTEM_PROMPT + EVIDENCE_RETRY_INSTRUCTION, {"job": snapshot, "cv": cv_lines}, AIResult,
+        )
+        for match in result.requirementMatches:
+            try:
+                match.evidence = [cv_lines[line_id] for line_id in match.evidence]
+            except KeyError:
+                raise InvalidEvidence("Unknown CV evidence line") from None
+        return result
 
     async def draft_job(self, body: JobDraftInput, examples: list[SkillRequirementExample]) -> JobDraft:
         data = body.model_dump()
@@ -356,8 +382,10 @@ def safe_error(error):
         return "Dịch vụ AI hết hạn mức hoặc đang giới hạn lượt gọi. Vui lòng thử lại sau."
     if isinstance(error, (TimeoutError, httpx.TimeoutException)):
         return "Dịch vụ AI quá thời gian phản hồi. Vui lòng thử lại."
+    if isinstance(error, InvalidEvidence):
+        return "Trích dẫn AI không khớp với văn bản đọc được từ CV. Hãy kiểm tra nội dung CV đã trích xuất rồi thử phân tích lại."
     if isinstance(error, (ValidationError, ValueError)):
-        return "Kết quả AI không hợp lệ hoặc thiếu bằng chứng. Vui lòng thử lại."
+        return "Phản hồi AI không hợp lệ. Vui lòng thử phân tích lại."
     return "Không phân tích được CV. Kiểm tra cấu hình dịch vụ và thử lại."
 
 
@@ -413,6 +441,8 @@ class AnalysisWorker:
             if run_index > 0:
                 await asyncio.sleep(self.settings.ai_interval)
             run_result = None
+            analyze = self.analyzer.analyze
+            retry_with_evidence = getattr(self.analyzer, "retry_with_evidence", None)
             for attempt in range(3):
                 raw = None
                 try:
@@ -424,7 +454,7 @@ class AnalysisWorker:
                         current.attempts += 1
                         db.commit()
                     async with asyncio.timeout(self.settings.ai_timeout):
-                        raw = await self.analyzer.analyze(text, snapshot, model)
+                        raw = await analyze(text, snapshot, model)
                     run_result = validate_evidence(AIResult.model_validate(raw), text, snapshot)
                     break
                 except asyncio.CancelledError:
@@ -439,7 +469,14 @@ class AnalysisWorker:
                         except AttributeError:
                             debug_output = str(raw)
                     transient = error_code(error) in (429, 500, 502, 503, 504) or isinstance(error, (TimeoutError, httpx.RequestError))
-                    if not transient or attempt == 2:
+                    if attempt == 2:
+                        break
+                    if isinstance(error, InvalidEvidence) and retry_with_evidence is not None:
+                        analyze = retry_with_evidence
+                        retry_with_evidence = None
+                        await asyncio.sleep(self.settings.ai_interval)
+                        continue
+                    if not transient:
                         break
                     await asyncio.sleep(max(self.settings.ai_interval, 2 ** (attempt + 1)))
             if run_result is None:

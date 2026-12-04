@@ -28,6 +28,9 @@ _EVIDENCE_BULLET_RE = re.compile(
 _EVIDENCE_DASH_RE = re.compile(r"[–—−]")
 _EVIDENCE_DQUOTE_RE = re.compile(r"[“”„]")
 _EVIDENCE_SQUOTE_RE = re.compile(r"[‘’]")
+_EVIDENCE_DASH_SPACING_RE = re.compile(r"(?<=\w) *- *(?=\w)")
+_LATIN_LIGATURES = str.maketrans(dict(zip("ﬀﬁﬂﬃﬄﬅﬆ", ("ff", "fi", "fl", "ffi", "ffl", "st", "st"))))
+_SOFT_HYPHEN_WRAP_RE = re.compile(r"(?<=\w)\u00ad[^\S\n]*\n[^\S\n]*(?=\w)")
 _EVIDENCE_TRIM = ".,;:!?-'\"()[] "
 
 
@@ -68,6 +71,7 @@ def _should_unwrap(prev: str, curr: str) -> bool:
 def clean_extracted_text(text: str) -> str:
     """Normalize PDF/DOCX text: strip PUA/emoji/invisible chars, unify bullets, unwrap broken lines."""
     normalized = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _SOFT_HYPHEN_WRAP_RE.sub("", normalized).translate(_LATIN_LIGATURES)
     normalized = _ZERO_WIDTH_RE.sub("", normalized)
     normalized = _CONTROL_RE.sub("", normalized)
     normalized = _EXOTIC_SPACE_RE.sub(" ", normalized)
@@ -113,14 +117,17 @@ def clean_extracted_text(text: str) -> str:
 def normalize_for_evidence(value: str) -> str:
     """Normalize text for strict ordered-word evidence substring matching."""
     text = unicodedata.normalize("NFC", value).replace("\r\n", "\n").replace("\r", "\n")
+    text = _SOFT_HYPHEN_WRAP_RE.sub("", text).translate(_LATIN_LIGATURES)
     text = _ZERO_WIDTH_RE.sub("", text)
     text = _CONTROL_RE.sub(" ", text)
     text = _EXOTIC_SPACE_RE.sub(" ", text)
     text = _EMOJI_RE.sub("", text)
     text = _EVIDENCE_DASH_RE.sub("-", text)
+    text = _EVIDENCE_DASH_SPACING_RE.sub("-", text)
     text = _EVIDENCE_DQUOTE_RE.sub('"', text)
     text = _EVIDENCE_SQUOTE_RE.sub("'", text)
     text = _EVIDENCE_BULLET_RE.sub("", text)
+    text = _INLINE_BULLET_SPLIT_RE.sub(" ", text)
     text = _INLINE_NOISE_WORD_RE.sub(" ", text)
     text = _INLINE_NOISE_RE.sub("", text)
     collapsed = " ".join(text.split()).casefold()

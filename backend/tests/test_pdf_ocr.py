@@ -1,13 +1,71 @@
 import io
 import subprocess
+from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 from reportlab.pdfgen import canvas
 
+from backend.ai import GeminiAnalyzer
 from backend.files import extract_text
 from .conftest import headers
-from .fakes import scanned_pdf_bytes as scanned_cv
+from .fakes import fake_analysis, scanned_pdf_bytes as scanned_cv
+from .test_workflows import apply, process
+
+
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+def test_candidate_pdf_analysis_uses_column_order_and_verifies_evidence_after_retry(
+    client, app, job, monkeypatch, repair_succeeds,
+):
+    output = io.BytesIO()
+    pdf = canvas.Canvas(output)
+    rows = [
+        ("PROFESSIONAL EXPERIENCE", "TECHNICAL SKILLS"),
+        ("Developed accessible web applications", "React and CSS"),
+        ("with TypeScrlpt and automated tests.", "Python and SQL"),
+        ("Reviewed changes with the engineering team.", "Docker and Git"),
+    ]
+    for index, (left, right) in enumerate(rows):
+        pdf.drawString(40, 720 - 16 * index, left)
+        pdf.drawString(380, 720 - 16 * index, right)
+    pdf.save()
+
+    source_quote = "Developed accessible web applications with TypeScrlpt and automated tests."
+    corrected_quote = source_quote.replace("TypeScrlpt", "TypeScript")
+
+    async def generate(model, instruction, data, result_type):
+        cv = data["cv"]
+        if isinstance(cv, str):
+            assert source_quote in cv
+            evidence = corrected_quote
+        else:
+            assert "mã dòng" in instruction
+            source_id = next(line_id for line_id, line in cv.items() if line == source_quote)
+            evidence = source_id if repair_succeeds else "L9999"
+        result = await fake_analysis(source_quote, data["job"], model)
+        for match in result.requirementMatches:
+            match.evidence = [evidence]
+        return result
+
+    analyzer = GeminiAnalyzer(app.state.settings)
+    provider = AsyncMock(side_effect=generate)
+    monkeypatch.setattr(analyzer, "_generate_json", provider)
+    app.state.analyzer = analyzer
+    app.state.settings = replace(app.state.settings, ai_interval=0)
+    response = client.post("/api/cvs", headers=headers(), files={"file": ("two-columns.pdf", output.getvalue())})
+    assert response.status_code == 201, response.text
+    apply(client, job, response.json())
+    assert process(app)
+    assert provider.await_count == 2
+    payload = client.get(f"/api/jobs/{job['id']}/analyses", headers=headers("recruiter")).json()["items"][0]
+    if repair_succeeds:
+        assert payload["status"] == "completed"
+        assert payload["result"]["requirementMatches"][0]["evidence"] == [source_quote]
+    else:
+        assert payload["status"] == "failed"
+        assert payload["result"] is None and payload["recommendation"] is None
+        assert "Trích dẫn AI không khớp" in payload["error"]
 
 
 def test_real_ocr_reads_image_pdf_and_upload_accepts_it(client):
@@ -18,6 +76,21 @@ def test_real_ocr_reads_image_pdf_and_upload_accepts_it(client):
     assert "React" in text and "TypeScript" in text and "experience" in text
     response = client.post("/api/cvs", headers=headers(), files={"file": ("scan.pdf", content)})
     assert response.status_code == 201, response.text
+
+
+def test_pdf_keeps_dates_next_to_their_work_entries():
+    from backend.pdf_text import read_pdf
+
+    output = io.BytesIO()
+    pdf = canvas.Canvas(output)
+    rows = [("Software Developer", "2022 - 2024"), ("Business Analyst", "2020 - 2022"),
+            ("Developer Intern", "2019 - 2020")]
+    for index, (role, period) in enumerate(rows):
+        pdf.drawString(40, 720 - 16 * index, role)
+        pdf.drawString(380, 720 - 16 * index, period)
+    pdf.save()
+
+    assert read_pdf(output.getvalue()).splitlines() == [f"{role} {period}" for role, period in rows]
 
 
 def test_pdf_timeout_is_clear_and_does_not_accept_empty_text(monkeypatch):
@@ -42,6 +115,18 @@ def test_mixed_pdf_recovers_scan_page_without_losing_native_page():
     writer.write(result)
     text = extract_text(result.getvalue(), "mixed.pdf")
     assert "professional qualifications" in text and "TypeScript" in text
+
+
+def test_pdf_with_garbled_native_text_tries_ocr_even_if_text_is_long(monkeypatch):
+    from backend.pdf_text import read_pdf
+
+    garbled = "\ufffd\ufffd\ufffd Experienced developer working on web applications."
+    recovered = "Experienced developer working on React and TypeScript web applications."
+    monkeypatch.setattr("pypdfium2.PdfTextPage.get_text_range", lambda self: garbled)
+    monkeypatch.setattr("rapidocr_onnxruntime.RapidOCR", lambda: lambda image: (
+        [[None, recovered, .99]], None,
+    ))
+    assert read_pdf(scanned_cv()) == recovered
 
 
 def test_ocr_page_budget_is_enforced(monkeypatch):
