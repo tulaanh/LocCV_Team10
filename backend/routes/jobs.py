@@ -9,7 +9,9 @@ from ..ai import AnalysisFailure, error_code, ground_job_requirements, job_snaps
 from ..auth import recruiter
 from ..criteria import CriteriaUnavailable, find_job_requirement_examples, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
-from ..models import Company, CriterionSuggestionIndex, Job
+from ..job_availability import eligible_jobs
+from ..models import Company, CriterionSuggestionIndex, Job, uid
+from ..recommendations import job_embedding_text
 from ..presenters import company_data, job_card_data, job_data, paginate_jobs
 from ..schemas import (
     CriterionSuggestionInput, CriterionSuggestionResult, JobDraft, JobDraftInput, JobInput,
@@ -42,7 +44,7 @@ def owned_job(db, job_id, user):
 @router.get("/jobs")
 def list_jobs(q: str = Query("", max_length=100), location: str = "Tất cả địa điểm", category: str = "Tất cả",
               page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), db=Depends(get_db)):
-    statement = select(Job).where(Job.is_open.is_(True))
+    statement = select(Job).where(eligible_jobs())
     if q.strip():
         keyword = q.strip().casefold().replace('/', '//').replace('%', '/%').replace('_', '/_')
         pattern = f"%{keyword}%"
@@ -100,7 +102,7 @@ def get_job(job_id: str, includeRelated: bool = False, db=Depends(get_db)):
     target = select(Job.id, Job.company_id, Job.category).where(Job.id == job_id).subquery()
     is_target = Job.id == target.c.id
     same_company = Job.company_id == target.c.company_id
-    nearby_open_job = and_(Job.is_open.is_(True), or_(same_company, Job.category == target.c.category))
+    nearby_open_job = and_(eligible_jobs(), or_(same_company, Job.category == target.c.category))
     rows = db.execute(
         select(Job, Company).join(Company).join(target, or_(is_target, nearby_open_job))
         .order_by(is_target.desc(), same_company.desc(), Job.created_at.desc(), Job.id)
@@ -161,6 +163,11 @@ async def draft_job(body: JobDraftInput, request: Request):
 
 def assign_job(job, body):
     data = body.model_dump()
+    for field, column in (("workMode", "work_mode"), ("salaryMin", "salary_min"),
+                          ("salaryMax", "salary_max"), ("expiresOn", "expires_on")):
+        if field in body.model_fields_set:
+            data[column] = data[field]
+        data.pop(field)
     data["working_hours"] = data.pop("workingHours")
     data["is_open"] = data.pop("isOpen")
     data["rubric_confirmed"] = data.pop("rubricConfirmed")
@@ -184,7 +191,10 @@ def create_job(body: JobInput, user=Depends(recruiter), db=Depends(get_db)):
 def update_job(job_id: str, body: JobInput, user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
     previous = job_snapshot(job)
+    previous_embedding_text = job_embedding_text(job)
     assign_job(job, body)
+    if previous_embedding_text != job_embedding_text(job):
+        job.recommendation_key = uid()
     if previous != job_snapshot(job):
         job.revision += 1
     db.commit()

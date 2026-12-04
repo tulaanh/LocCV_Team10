@@ -16,7 +16,8 @@ from .criterion_embeddings import CriterionEmbedder
 from .database import make_database
 from .files import SupabaseStorage
 from .middleware import BodyLimitMiddleware
-from .routes import applications, cvs, jobs, profiles, quality
+from .recommendation_worker import refresh_loop
+from .routes import applications, cvs, jobs, profiles, quality, recommendations
 
 
 VERSIONED_ASSET = re.compile(r"/assets/[^/]+-[A-Za-z0-9_-]{8}\.(?:css|js)")
@@ -31,17 +32,20 @@ def create_app(settings=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        worker_task = None
+        tasks = []
         if settings.worker_enabled:
             app.state.worker = AnalysisWorker(sessions, app.state.analyzer, settings)
-            worker_task = asyncio.create_task(app.state.worker.run())
+            tasks.append(asyncio.create_task(app.state.worker.run()))
+            if settings.recommendations_enabled and settings.jina_api_key:
+                tasks.append(asyncio.create_task(refresh_loop(sessions, app.state.criteria_embedder)))
         try:
             yield
         finally:
-            if worker_task:
-                worker_task.cancel()
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
                 with suppress(asyncio.CancelledError):
-                    await worker_task
+                    await task
             service_http.close()
             engine.dispose()
 
@@ -80,7 +84,7 @@ def create_app(settings=None):
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
                 "configured": bool(settings.supabase_url and settings.supabase_anon_key),
                 "aiEnabled": settings.ai_configured and settings.worker_enabled,
-                "aiService": "Gemini"}
+                "aiService": "Gemini", "recommendationsEnabled": settings.recommendations_enabled}
 
     @app.get("/api/health")
     def health(request: Request):
@@ -93,7 +97,7 @@ def create_app(settings=None):
         return {"status": "ok", "database": True, "authConfigured": bool(settings.supabase_anon_key),
                 "aiConfigured": settings.ai_configured, "aiProvider": "gemini", "aiModel": settings.ai_model}
 
-    for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router]:
+    for router in [profiles.router, jobs.router, cvs.router, applications.router, quality.router, recommendations.router]:
         app.include_router(router)
 
     dist = ROOT / "dist"

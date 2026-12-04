@@ -1,6 +1,7 @@
 from datetime import timezone
 
 from .ai import PROMPT_VERSION
+from .job_availability import accepts_applications, expired
 from .models import Analysis, Application, CV, Company, Job
 from .rubric import derive_criteria, evaluate_screening
 from sqlalchemy import select
@@ -30,6 +31,9 @@ def job_card_data(job, company):
         "category": job.category, "location": job.location, "salary": job.salary,
         "mark": "".join(word[0] for word in company.name.split()[:2]).upper(),
         "color": "#e6f6ef", "skills": job.skills, "isOpen": job.is_open,
+        "workMode": job.work_mode, "salaryMin": job.salary_min, "salaryMax": job.salary_max,
+        "expiresOn": job.expires_on.isoformat() if job.expires_on else None,
+        "isExpired": expired(job), "acceptingApplications": accepts_applications(job),
     }
 
 

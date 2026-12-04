@@ -1,3 +1,4 @@
+import { jobStatus, salaryRange, workModes } from "../lib/format";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NotificationBell } from "./NotificationBell";
 import { useAuth } from "../auth";
@@ -29,7 +30,7 @@ export function Header({ path = "/" }: { path?: string }) {
   }, [menuOpen]);
 
   const links = [
-    { href: "#/", label: "Việc làm", active: !path || path === "/" || path.startsWith("/jobs/") },
+    { href: "#/", label: "Việc làm", active: !path || path === "/" || path === "/for-you" || path.startsWith("/jobs/") },
     { href: "#/ai-guide", label: "Về AI", active: path === "/ai-guide" },
   ];
   if (displayUser?.role === "candidate") {
@@ -159,9 +160,11 @@ export function Pager({
     </nav>
   );
 }
-export function JobCard({ job }: { job: JobCardData }) {
+export function JobCard({ job, fromRecommendations = false }: { job: JobCardData; fromRecommendations?: boolean }) {
+  const source = fromRecommendations ? "?from=recommendations" : "";
+  const accepting = job.acceptingApplications ?? job.isOpen;
   return (
-    <a className="job-card" href={`#/jobs/${job.id}`}>
+    <a className="job-card" href={`#/jobs/${encodeURIComponent(job.id)}${source}`}>
       <div className="job-top">
         <div className="company-mark" style={{ background: job.color }}>
           {job.mark}
@@ -173,8 +176,9 @@ export function JobCard({ job }: { job: JobCardData }) {
         <span className="job-arrow">↗</span>
       </div>
       <div className="job-meta">
-        <span>{job.salary}</span>
+        <span>{salaryRange(job.salaryMin, job.salaryMax) || job.salary}</span>
         <span>{job.location}</span>
+        {job.workMode && <span>{workModes[job.workMode]}</span>}
       </div>
       {job.skills.length > 0 && <div className="job-skills" aria-label="Kỹ năng yêu cầu">
         {job.skills.slice(0, 3).map((skill, index) => <span key={`${skill}-${index}`}>{skill}</span>)}
@@ -182,7 +186,7 @@ export function JobCard({ job }: { job: JobCardData }) {
       </div>}
       <div className="job-bottom">
         <span>{job.category}</span>
-        <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+        <span className="job-status" data-open={accepting}>{jobStatus(job)}</span>
       </div>
     </a>
   );

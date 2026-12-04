@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -50,6 +50,11 @@ class Job(Base):
     benefits: Mapped[list] = mapped_column(JSON, default=list)
     skills: Mapped[list] = mapped_column(JSON, default=list)
     experience: Mapped[str] = mapped_column(String(500), default="")
+    work_mode: Mapped[str | None] = mapped_column(String(10))
+    salary_min: Mapped[int | None] = mapped_column(Integer)
+    salary_max: Mapped[int | None] = mapped_column(Integer)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    recommendation_key: Mapped[str | None] = mapped_column(String(36))
     working_hours: Mapped[str] = mapped_column(String(200), default="Toàn thời gian")
     weights: Mapped[dict] = mapped_column(JSON, default=lambda: {"skills": 50, "experience": 30, "projects": 20})
     rubric: Mapped[list] = mapped_column(JSON, default=list)
@@ -57,6 +62,36 @@ class Job(Base):
     revision: Mapped[int] = mapped_column(Integer, default=1)
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    __table_args__ = (Index("ix_jobs_open_expiry", "is_open", "expires_on"),)
+
+
+class CareerProfile(Base):
+    __tablename__ = "career_profiles"
+
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    embedding_allowed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    embedding_version: Mapped[str | None] = mapped_column(String(120))
+    embedding_hash: Mapped[str | None] = mapped_column(String(64))
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class JobRecommendationVector(Base):
+    __tablename__ = "job_recommendation_vectors"
+
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[str] = mapped_column(String(120))
+    source_key: Mapped[str | None] = mapped_column(String(36))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    embedding: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class RecommendationDismissal(Base):
+    __tablename__ = "recommendation_dismissals"
+
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class CriterionSuggestionIndex(Base):

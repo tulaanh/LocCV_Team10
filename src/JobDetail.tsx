@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "./auth";
 import { api, ApiError, cachedPublicJob, json } from "./lib/api";
-import { validateCV } from "./lib/format";
+import { jobStatus, salaryRange, validateCV, workModes } from "./lib/format";
 import { ErrorNotice, JobCard, Loading, Modal } from "./components/Common";
 import { FilePicker } from "./components/FilePicker";
 import { ChoiceCards, ChoiceSelect } from "./components/Choices";
@@ -9,7 +9,8 @@ import type { Application, CV, Job, JobCardData, Page } from "./types";
 
 type JobWithRelated = Job & { relatedJobs?: JobCardData[] };
 
-export function JobDetail({ id }: { id: string }) {
+export function JobDetail({ id, fromRecommendations = false }: { id: string; fromRecommendations?: boolean }) {
+  const source = fromRecommendations ? "?from_recommendations=true" : "";
   const { user } = useAuth();
   const jobPath = `/jobs/${encodeURIComponent(id)}?includeRelated=true`;
   const [job, setJob] = useState<JobWithRelated | null>(() => cachedPublicJob<JobWithRelated>(jobPath) ?? null);
@@ -97,7 +98,7 @@ export function JobDetail({ id }: { id: string }) {
     setSaving(true);
     setError("");
     try {
-      await api(`/me/saved-jobs/${id}`, { method: saved ? "DELETE" : "PUT" });
+      await api(`/me/saved-jobs/${encodeURIComponent(id)}${source}`, { method: saved ? "DELETE" : "PUT" });
       setSaved(!saved);
     } catch (reason) {
       setError((reason as Error).message);
@@ -105,12 +106,13 @@ export function JobDetail({ id }: { id: string }) {
       setSaving(false);
     }
   }
+  const accepting = job?.acceptingApplications ?? job?.isOpen;
   const checkingJob = !jobVerified || !appliedChecked;
   return (
     <main className="detail-page">
       <div className="detail-wrap">
         <nav className="breadcrumbs" aria-label="Vị trí trong trang">
-          <a href="#/">Việc làm</a><span aria-hidden="true">/</span><span aria-current="page">Chi tiết tuyển dụng</span>
+          <a href={fromRecommendations ? "#/for-you" : "#/"}>{fromRecommendations ? "Dành cho bạn" : "Việc làm"}</a><span aria-hidden="true">/</span><span aria-current="page">Chi tiết tuyển dụng</span>
         </nav>
         <ErrorNotice message={error} />
         {!job && !error && <Loading />}
@@ -120,10 +122,10 @@ export function JobDetail({ id }: { id: string }) {
               <section className="detail-card detail-heading">
                 <div className="detail-heading-meta">
                   <span className="detail-company">{job.company}</span>
-                  <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+                  <span className="job-status" data-open={accepting}>{jobStatus(job)}</span>
                 </div>
                 <h1>{job.title}</h1>
-                <p className="detail-salary">{job.salary}</p>
+                <p className="detail-salary">{salaryRange(job.salaryMin, job.salaryMax) || job.salary}</p>
                 <div className="detail-facts">
                   <div>
                     <span>Địa điểm</span>
@@ -137,6 +139,8 @@ export function JobDetail({ id }: { id: string }) {
                     <span>Thời gian</span>
                     <strong>{job.workingHours}</strong>
                   </div>
+                  {job.workMode && <div><span>Hình thức</span><strong>{workModes[job.workMode]}</strong></div>}
+                  {job.expiresOn && <div><span>Hạn nộp</span><strong>{job.expiresOn.split("-").reverse().join("/")}</strong></div>}
                 </div>
                 <div className="detail-actions">
                   {user?.role === "candidate" ? (
@@ -151,10 +155,10 @@ export function JobDetail({ id }: { id: string }) {
                       ) : (
                         <button
                           className="primary"
-                          disabled={!job.isOpen || checkingJob}
+                          disabled={!accepting || checkingJob}
                           onClick={() => setOpen(true)}
                         >
-                          {!job.isOpen ? "Tin đã đóng" : checkingJob && !error ? "Đang kiểm tra…" : "Ứng tuyển ngay"}
+                          {!accepting ? (job.isExpired && job.isOpen ? "Tin đã hết hạn" : "Tin đã đóng") : checkingJob && !error ? "Đang kiểm tra…" : "Ứng tuyển ngay"}
                         </button>
                       )}
                       <button
@@ -167,7 +171,7 @@ export function JobDetail({ id }: { id: string }) {
                       </button>
                     </>
                   ) : !user ? (
-                    job.isOpen ? <a className="primary" href="#/login">Đăng nhập để ứng tuyển</a>
+                    accepting ? <a className="primary" href="#/login">Đăng nhập để ứng tuyển</a>
                       : <p className="muted">Tin này đã ngừng nhận hồ sơ.</p>
                   ) : (
                     <a className="primary" href="#/recruiter">
@@ -239,6 +243,7 @@ export function JobDetail({ id }: { id: string }) {
         >
           <ApplyForm
             job={job}
+            source={source}
             savedCVs={savedCVs}
             savedCVsLoaded={savedCVsLoaded}
             onSubmitted={(created) => setAppliedApp(created)}
@@ -264,11 +269,13 @@ function DetailList({ title, items }: { title: string; items: string[] }) {
 
 function ApplyForm({
   job,
+  source,
   savedCVs,
   savedCVsLoaded,
   onSubmitted,
 }: {
   job: Job;
+  source: string;
   savedCVs: CV[];
   savedCVsLoaded: boolean;
   onSubmitted?: (application: Application) => void;
@@ -335,7 +342,7 @@ function ApplyForm({
       setCV(uploaded);
       setStage("submit");
       const created = await api<Application>(
-        `/jobs/${job.id}/applications`,
+        `/jobs/${encodeURIComponent(job.id)}/applications${source}`,
         json("POST", { cvId: uploaded.id, cover, agreed, aiConsent: ai }),
       );
       setSuccess(true);

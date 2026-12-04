@@ -1,3 +1,4 @@
+import { CareerProfilePanel } from "../components/CareerProfilePanel";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
 import { ErrorNotice, Loading, Pager, Modal } from "../components/Common";
@@ -207,8 +208,8 @@ export function HistoryPage({ applicationId }: { applicationId?: string }) {
   );
 }
 
-export function ProfilePage({ onCompanyChange }: { onCompanyChange: () => void }) {
-  const { user, refresh } = useAuth();
+export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompanyChange: () => void; careerFocus?: boolean }) {
+  const { user, refresh, recommendationsEnabled } = useAuth();
   const candidate = user?.role === "candidate";
   const [draft, setDraft] = useState({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
@@ -268,6 +269,7 @@ export function ProfilePage({ onCompanyChange }: { onCompanyChange: () => void }
       </nav>
     </aside>
     <div className="profile-main">
+    {candidate && careerFocus && <CareerProfilePanel cvs={cvs?.items ?? []} recommendationsEnabled={recommendationsEnabled} />}
     <section className="panel">
       <h2>{candidate ? "Thông tin và chuyên môn" : "Thông tin người phụ trách"}</h2>
       <form className="stack-form" onSubmit={save} aria-busy={busy}>
@@ -281,6 +283,7 @@ export function ProfilePage({ onCompanyChange }: { onCompanyChange: () => void }
         <button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thông tin"}</button>
       </form>
     </section>
+    {candidate && !careerFocus && <CareerProfilePanel cvs={cvs?.items ?? []} recommendationsEnabled={recommendationsEnabled} />}
     {candidate ? <section className="panel"><h2>Thư viện CV{cvs ? ` · ${cvs.total}` : ""}</h2>
       <p className="muted">Chỉ xóa được CV chưa gắn hồ sơ ứng tuyển.</p>
       <FilePicker label="Tải thêm CV" disabled={busy} resetAfterPick onFiles={files => void upload(files[0])} />

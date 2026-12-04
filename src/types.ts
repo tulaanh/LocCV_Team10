@@ -89,6 +89,32 @@ export type InterviewQuestion = {
   question: string;
   purpose: string;
 };
+export type WorkMode = "onsite" | "hybrid" | "remote";
+export type CareerProfile = {
+  skills: string[];
+  targetRole: string;
+  industry: string;
+  location: string;
+  workMode: WorkMode | null;
+  salaryExpectation: number | null;
+  experienceYears: number | null;
+  experience: string;
+  education: string;
+  certifications: string;
+  projects: string;
+  embeddingAllowed: boolean;
+};
+export type RecommendationFeed = {
+  personalized: boolean;
+  items: {
+    job: JobCardData;
+    reason: string;
+    skillCoverage: number | null;
+    matchedSkills: string[];
+    unconfirmedSkills: string[];
+    exploration: boolean;
+  }[];
+};
 export type Job = {
   id: string;
   title: string;
@@ -98,6 +124,12 @@ export type Job = {
   category: string;
   location: string;
   salary: string;
+  workMode?: WorkMode | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  expiresOn?: string | null;
+  isExpired?: boolean;
+  acceptingApplications?: boolean;
   mark: string;
   color: string;
   description: string[];
@@ -116,11 +148,11 @@ export type Job = {
   createdAt: string;
 };
 export type JobCardData = Pick<Job,
-  "id" | "title" | "company" | "category" | "location" | "salary" | "mark" | "color" | "skills" | "isOpen"
+  "id" | "title" | "company" | "category" | "location" | "salary" | "mark" | "color" | "skills" | "isOpen" | "workMode" | "salaryMin" | "salaryMax" | "expiresOn" | "isExpired" | "acceptingApplications"
 >;
 export type JobInput = Omit<
   Job,
-  "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt" | "weights" | "criteria" | "criteriaSource"
+  "id" | "company" | "companyInfo" | "companyProfile" | "mark" | "color" | "revision" | "createdAt" | "weights" | "criteria" | "criteriaSource" | "isExpired" | "acceptingApplications"
 > & { weights?: Weights };
 export type CriterionSuggestionContext = Pick<JobInput,
   "category" | "title" | "description" | "requirements" | "skills" | "experience"

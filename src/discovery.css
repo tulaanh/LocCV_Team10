@@ -125,3 +125,93 @@
   .comparison-grid { grid-template-columns: minmax(0, 1fr); }
   .jobs-page:has(.compare-tray) .job-feed :is(a, button, input) { scroll-margin-block-end: 220px; }
 }
+.job-view-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line, #dbe4df);
+}
+
+.job-view-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: .9rem;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.job-view-nav a[aria-current="page"] {
+  border-color: currentColor;
+}
+
+.recommendation-feed .section-heading,
+.career-profile .panel-heading,
+.recommendation-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.recommendation-grid {
+  margin-top: 1rem;
+}
+
+.recommendation-notes {
+  display: grid;
+  gap: .4rem;
+  align-content: start;
+  padding: .8rem 1rem;
+  border-top: 1px solid var(--line, #dbe4df);
+  overflow-wrap: anywhere;
+}
+
+.recommendation-notes p,
+.career-profile .panel-heading p {
+  margin: 0;
+}
+
+.recommendation-notes summary,
+.career-more summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.recommendation-notes button,
+.recommendation-undo button {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.career-cv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: end;
+}
+
+.career-cv label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.career-preview,
+.career-more {
+  padding: .75rem;
+  border: 1px solid var(--line, #dbe4df);
+  border-radius: .75rem;
+  min-width: 0;
+}
+
+.career-preview button,
+.career-more .stack-form {
+  margin-top: .75rem;
+}
+
+.career-consent {
+  align-items: flex-start;
+}

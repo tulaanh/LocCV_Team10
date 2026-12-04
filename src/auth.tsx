@@ -52,6 +52,7 @@ type Auth = {
   error: string;
   aiService: string;
   aiEnabled: boolean | null;
+  recommendationsEnabled: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -65,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const [aiService, setAIService] = useState("dịch vụ AI");
   const [aiEnabled, setAIEnabled] = useState<boolean | null>(null);
+  const [recommendationsEnabled, setRecommendationsEnabled] = useState(false);
   const refresh = useCallback(async () => {
     const next = await api<User>("/me");
     const hint = toHeaderUser(next);
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!alive) return;
         setAIService(config.aiService || "dịch vụ AI");
         setAIEnabled(config.aiEnabled === true);
+        setRecommendationsEnabled(config.recommendationsEnabled === true);
         if (!client) {
           setSession(null);
           return;
@@ -154,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   const headerUser = user ? toHeaderUser(user) : loading ? headerHint : null;
   return (
-    <Context.Provider value={{ user, headerUser, loading, error, aiService, aiEnabled, refresh, logout }}>
+    <Context.Provider value={{ user, headerUser, loading, error, aiService, aiEnabled, recommendationsEnabled, refresh, logout }}>
       {children}
     </Context.Provider>
   );

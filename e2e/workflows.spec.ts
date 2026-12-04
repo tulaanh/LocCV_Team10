@@ -937,3 +937,43 @@ test('recruiter opens a new application from the notification bell', async ({pag
   await page.getByRole('button', {name: /Thông báo,/}).click();
   await expect(page.getByRole('dialog').getByRole('button', {name: /Ứng viên thử đã ứng tuyển vị trí Kế toán tổng hợp/})).toContainText('Đã đọc');
 });
+
+test('candidate completes a career profile and hides or restores a personalized recommendation', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await login(page, 'candidate');
+  const cv = await page.request.post('/api/cvs/text', {
+    headers: {Authorization: 'Bearer candidate'},
+    data: {text: 'CV thử nghiệm kỹ năng ReactJS, TypeScript và Python trong dự án giao diện.'},
+  });
+  expect(cv.status()).toBe(201);
+  const {id: cvId} = await cv.json();
+  await page.goto('/#/');
+  await page.getByRole('link', {name: 'Dành cho bạn', exact: true}).click();
+  await page.getByRole('link', {name: /Bổ sung hồ sơ|Cập nhật hồ sơ/}).click();
+  const panel = page.locator('.career-profile');
+  await expect(panel.getByRole('heading', {name: 'Hồ sơ nghề nghiệp'})).toBeVisible();
+  await panel.getByLabel('Vị trí mong muốn').fill('Frontend Developer');
+  await panel.getByRole('combobox', {name: /^Ngành quan tâm/}).selectOption('Công nghệ thông tin');
+  await panel.getByRole('combobox', {name: /^CV để lấy kỹ năng/}).selectOption(cvId);
+  await panel.getByRole('button', {name: 'Lấy kỹ năng từ CV'}).click();
+  await panel.getByRole('checkbox', {name: 'Python', exact: true}).uncheck();
+  await panel.getByRole('button', {name: 'Thêm kỹ năng đã chọn'}).click();
+  await expect(panel.getByLabel('Kỹ năng nghề nghiệp')).toHaveValue(/React, TypeScript/);
+  await expect(panel.getByLabel('Kỹ năng nghề nghiệp')).not.toHaveValue(/Python/);
+  await panel.getByRole('button', {name: 'Lưu hồ sơ nghề nghiệp'}).click();
+  await expect(panel.getByText('Đã lưu hồ sơ nghề nghiệp.')).toBeVisible();
+  await panel.getByRole('link', {name: 'Xem việc dành cho bạn'}).click();
+  const feed = page.locator('.recommendation-feed');
+  const matching = feed.locator('article').filter({hasText: 'kỹ năng được liệt kê'}).first();
+  await expect(matching.getByText('độ phủ kỹ năng')).toBeVisible();
+  const title = await matching.getByRole('heading').textContent();
+  if (!title) throw new Error('Missing recommended job title');
+  const card = feed.locator('article').filter({has: page.getByRole('heading', {name: title, exact: true})});
+  await card.getByRole('button', {name: `Ẩn gợi ý ${title}`, exact: true}).click();
+  await expect(card).toHaveCount(0);
+  await feed.getByRole('button', {name: 'Hoàn tác'}).click();
+  await expect(card).toBeVisible();
+  await card.getByRole('link').click();
+  await expect(page.getByRole('heading', {name: title})).toBeVisible();
+  await expect(page.getByRole('link', {name: 'Dành cho bạn', exact: true})).toBeVisible();
+});

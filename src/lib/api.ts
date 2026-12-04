@@ -8,6 +8,7 @@ type Config = {
   supabaseAnonKey: string;
   aiService: string;
   aiEnabled: boolean;
+  recommendationsEnabled: boolean;
 };
 let clientPromise: Promise<SupabaseClient | null> | undefined;
 let configPromise: Promise<Config> | undefined;

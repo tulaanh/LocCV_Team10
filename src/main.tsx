@@ -19,7 +19,7 @@ const AIGuidePage = lazy(() => import("./pages/AIGuidePage").then(module => ({ d
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
-  const { user, loading, error, aiService } = useAuth();
+  const { user, loading, error, aiService, recommendationsEnabled } = useAuth();
   const recruiterCache = useMemo(() => new RecruiterCache(), [user?.id, user?.role]);
   useEffect(() => {
     const changed = () => {
@@ -36,6 +36,8 @@ function App() {
     "/history",
     "/saved",
     "/profile",
+    "/profile/career",
+    "/for-you",
     "/recruiter",
   ].includes(path);
   let content;
@@ -44,10 +46,21 @@ function App() {
   else if (path === "/login" || path === "/register")
     content = <AuthPage key={path} register={path === "/register"} />;
   else if (path.startsWith("/jobs/")) {
-    try { content = <JobDetail key={path} id={decodeURIComponent(path.slice(6))} />; }
+    const [encodedId, query] = path.slice(6).split("?", 2);
+    const fromRecommendations = new URLSearchParams(query).get("from") === "recommendations";
+    try { content = <JobDetail key={path} id={decodeURIComponent(encodedId)} fromRecommendations={fromRecommendations} />; }
     catch { content = <PageNotice title="Liên kết không hợp lệ" message="Địa chỉ tin tuyển dụng bị sai định dạng." />; }
   }
-  else if (path === "/profile") content = <ProfilePage onCompanyChange={() => recruiterCache.clear()} />;
+  else if (path === "/profile" || path === "/profile/career") {
+    content = path === "/profile/career" && user?.role !== "candidate"
+      ? <PageNotice title="Hồ sơ nghề nghiệp" message="Chức năng dành cho tài khoản ứng viên." />
+      : <ProfilePage key={user?.id + path} careerFocus={path === "/profile/career"} onCompanyChange={() => recruiterCache.clear()} />;
+  }
+  else if (path === "/for-you") {
+    content = user?.role === "candidate" && recommendationsEnabled
+      ? <JobsPage key={user.id + path} recommended />
+      : <PageNotice title="Việc làm dành cho bạn" message="Gợi ý hiện chưa khả dụng cho tài khoản này." />;
+  }
   else if (path === "/recruiter" || focusedRecruiter) {
     if (user?.role !== "recruiter") {
       content = <PageNotice title="Chức năng dành cho nhà tuyển dụng" message="Tài khoản ứng viên có thể tìm việc và theo dõi hồ sơ đã nộp." />;
@@ -95,6 +108,8 @@ function App() {
               Chính sách Gemini
             </a>.</>}
           </p>
+          <h2>Hồ sơ nghề nghiệp và gợi ý</h2>
+          <p>Hồ sơ nghề nghiệp chỉ hiển thị cho bạn. Khi bạn đồng ý tạo embedding, LOCCV gửi kỹ năng thuộc danh mục, ngành quan tâm và nhóm kinh nghiệm đã xác nhận đến Jina. Bạn có thể bỏ chọn và lưu để xóa vector khỏi LOCCV.</p>
           <h2>Lưu trữ và quyền truy cập</h2>
           <p>
             CV được lưu trong kho riêng tư; chủ CV và nhà tuyển dụng nhận hồ sơ

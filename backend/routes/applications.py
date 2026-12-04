@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -9,6 +10,7 @@ from sqlalchemy import select, func, case, update, delete
 from sqlalchemy.exc import IntegrityError
 
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
+from ..job_availability import expired
 from ..auth import candidate, recruiter
 from ..database import get_db
 from ..files import make_text_cv, store_upload
@@ -20,6 +22,7 @@ from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, Sta
 from .jobs import owned_job, require_job
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger("uvicorn.error").getChild("recommendations")
 
 
 @router.get("/me/ai-status")
@@ -54,10 +57,13 @@ def enqueue(db, application, job, settings):
 
 
 @router.post("/jobs/{job_id}/applications", status_code=201)
-def apply(job_id: str, body: ApplicationInput, request: Request, user=Depends(candidate), db=Depends(get_db)):
+def apply(job_id: str, body: ApplicationInput, request: Request, from_recommendations: bool = False,
+          user=Depends(candidate), db=Depends(get_db)):
     job = require_job(db, job_id)
     if not job.is_open:
         raise HTTPException(409, "Tin tuyển dụng đã đóng.")
+    if expired(job):
+        raise HTTPException(409, "Tin tuyển dụng đã hết hạn.")
     if not body.agreed:
         raise HTTPException(422, "Bạn cần đồng ý gửi hồ sơ cho nhà tuyển dụng.")
     cv = db.get(CV, body.cvId)
@@ -70,6 +76,8 @@ def apply(job_id: str, body: ApplicationInput, request: Request, user=Depends(ca
     notify_recruiter(db, application, job, "application_received")
     enqueue(db, application, job, request.app.state.settings)
     db.commit()
+    if from_recommendations:
+        logger.info("recommendation_conversion action=application")
     return application_data(application, db, request.app.state.settings)
 
 

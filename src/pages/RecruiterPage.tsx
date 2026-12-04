@@ -19,6 +19,8 @@ import {
   recommendationLabels,
   statuses,
   validateCV,
+  workModes,
+  jobStatus,
 } from "../lib/format";
 import type {
   Analysis,
@@ -29,6 +31,7 @@ import type {
   Job,
   JobInput,
   Page,
+  WorkMode,
   ScreeningRecommendation,
 } from "../types";
 
@@ -169,7 +172,7 @@ export function RecruiterPage({ cache, focusedJobId, focusedApplicationId }: {
                     >
                       <strong>{job.title}</strong>
                       <small>
-                        {job.isOpen ? "Đang tuyển" : "Đã đóng"} · v
+                        {jobStatus(job)} · v
                         {job.revision}
                       </small>
                     </button>
@@ -299,7 +302,10 @@ function JobForm({
     experience: draft.experience,
   };
   function field(key: keyof JobInput, value: unknown) {
-    setDraft((previous) => ({ ...previous, [key]: value, rubricConfirmed: false }));
+    setDraft(previous => ({
+      ...previous, [key]: value,
+      rubricConfirmed: ["workMode", "salaryMin", "salaryMax", "expiresOn"].includes(key) ? previous.rubricConfirmed : false,
+    }));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -309,6 +315,10 @@ function JobForm({
       ...criteriaContext,
       location: draft.location,
       salary: draft.salary,
+      workMode: draft.workMode ?? null,
+      salaryMin: draft.salaryMin ?? null,
+      salaryMax: draft.salaryMax ?? null,
+      expiresOn: draft.expiresOn ?? null,
       benefits: lines(benefits),
       workingHours: draft.workingHours,
       isOpen: draft.isOpen,
@@ -407,6 +417,21 @@ function JobForm({
             value={draft.salary}
             onChange={(event) => field("salary", event.target.value)}
           />
+        </label>
+        <label>Hình thức làm việc
+          <select value={draft.workMode ?? ""} onChange={event => field("workMode", (event.target.value || null) as WorkMode | null)}>
+            <option value="">Chưa xác định</option>
+            {Object.entries(workModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label>Lương tối thiểu (VND/tháng)
+          <input type="number" min={1} max={2000000000} value={draft.salaryMin ?? ""} onChange={event => field("salaryMin", event.target.value === "" ? null : Number(event.target.value))} />
+        </label>
+        <label>Lương tối đa (VND/tháng)
+          <input type="number" min={draft.salaryMin ?? 1} max={2000000000} value={draft.salaryMax ?? ""} onChange={event => field("salaryMax", event.target.value === "" ? null : Number(event.target.value))} />
+        </label>
+        <label>Hạn nộp hồ sơ
+          <input type="date" value={draft.expiresOn ?? ""} onChange={event => field("expiresOn", event.target.value || null)} />
         </label>
         <label>
           Thời gian làm việc
@@ -761,7 +786,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
     <div className="workspace-stack">
       <header className="panel job-context">
         <div className="job-context-meta">
-          <span className="job-status" data-open={job.isOpen}>{job.isOpen ? "Đang tuyển" : "Đã đóng"}</span>
+          <span className="job-status" data-open={job.isOpen}>{jobStatus(job)}</span>
           <span className="muted">Phiên bản yêu cầu {job.revision}</span>
         </div>
         <h2>{job.title}</h2>

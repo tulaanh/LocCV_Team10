@@ -6,8 +6,12 @@ import type { Job, Page } from "../types";
 import { JobComparison, SkillCoverage, SkillExplorer } from "../components/JobDiscovery";
 import { parseSkills } from "../lib/skills";
 import { ChoiceSelect } from "../components/Choices";
+import { JobRecommendations } from "../components/JobRecommendations";
+import { useAuth } from "../auth";
 
-export function JobsPage({ saved = false }: { saved?: boolean }) {
+export function JobsPage({ saved = false, recommended = false }: { saved?: boolean; recommended?: boolean }) {
+  const { user, recommendationsEnabled } = useAuth();
+  const showTabs = !saved && user?.role === "candidate" && recommendationsEnabled;
   const [skillInput, setSkillInput] = useState("");
   const [compared, setCompared] = useState<Job[]>([]);
   const [showComparison, setShowComparison] = useState(false);
@@ -35,6 +39,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
     [error, setError] = useState("");
   const [resultQuery, setResultQuery] = useState("");
   useEffect(() => {
+    if (recommended) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
@@ -54,7 +59,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [filters, path]);
+  }, [filters, path, recommended]);
   function search(event: FormEvent) {
     event.preventDefault();
     setPage(1);
@@ -77,7 +82,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
               {saved ? "Khám phá việc làm" : "Dành cho nhà tuyển dụng"} <span aria-hidden="true">↗</span>
             </a>
           </div>
-          {!saved && (
+          {!saved && !recommended && (
             <form className="searchbar" onSubmit={search}>
               <label className="search-field">
                 <span className="search-label">Tìm kiếm việc làm</span>
@@ -96,7 +101,11 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
       </section>
       <section className="jobs-section" id="opportunities">
         <div className="container">
-          <div className="job-board">
+          {showTabs && <nav className="job-view-nav" aria-label="Danh sách việc làm">
+            <a href="#/" aria-current={recommended ? undefined : "page"}>Khám phá</a>
+            <a href="#/for-you" aria-current={recommended ? "page" : undefined}>Dành cho bạn</a>
+          </nav>}
+          {recommended ? <JobRecommendations /> : <div className="job-board">
             <aside className="job-filters" aria-label="Tìm và đối chiếu việc làm">
               {!saved && (
                 <div className="filter-row">
@@ -156,7 +165,7 @@ export function JobsPage({ saved = false }: { saved?: boolean }) {
               </div>
               )}
             </div>
-          </div>
+          </div>}
         </div>
       </section>
       {!!compared.length && <aside className="compare-tray" aria-label="Danh sách so sánh">

@@ -24,6 +24,21 @@ export const analysisStatuses = {
   completed: "Hoàn thành",
   failed: "Phân tích lỗi",
 };
+export const workModes = {
+  onsite: "Tại văn phòng",
+  hybrid: "Kết hợp",
+  remote: "Từ xa",
+} as const;
+export function jobStatus(job: { isOpen: boolean; isExpired?: boolean }) {
+  return job.isOpen ? (job.isExpired ? "Hết hạn" : "Đang tuyển") : "Đã đóng";
+}
+export function salaryRange(min?: number | null, max?: number | null) {
+  const format = new Intl.NumberFormat("vi-VN");
+  if (min != null && max != null) return `${format.format(min)} – ${format.format(max)} VND/tháng`;
+  if (min != null) return `Từ ${format.format(min)} VND/tháng`;
+  if (max != null) return `Đến ${format.format(max)} VND/tháng`;
+  return "";
+}
 export const categories = [
   "Tất cả",
   "Kinh doanh",

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
@@ -73,11 +74,19 @@ class RubricRequirement(Input):
     partial: str = Field(min_length=10, max_length=1000)
 
 
+WorkMode = Literal["onsite", "hybrid", "remote"]
+SalaryAmount = Annotated[int, Field(strict=True, gt=0, le=2_000_000_000)]
+
+
 class JobInput(Input):
     title: str = Field(min_length=3, max_length=200)
     category: str = Field(min_length=1, max_length=120)
     location: str = Field(min_length=1, max_length=120)
     salary: str = Field(min_length=1, max_length=120)
+    workMode: WorkMode | None = None
+    salaryMin: SalaryAmount | None = None
+    salaryMax: SalaryAmount | None = None
+    expiresOn: date | None = None
     description: list[str] = Field(min_length=1, max_length=30)
     requirements: list[str] = Field(min_length=1, max_length=30)
     benefits: list[str] = Field(default_factory=list, max_length=30)
@@ -91,6 +100,8 @@ class JobInput(Input):
 
     @model_validator(mode="after")
     def content_size(self):
+        if self.salaryMin is not None and self.salaryMax is not None and self.salaryMin > self.salaryMax:
+            raise ValueError("Lương tối thiểu cần nhỏ hơn hoặc bằng lương tối đa.")
         if self.rubric:
             if not self.rubricConfirmed:
                 raise ValueError("Cần xác nhận bộ tiêu chí trước khi lưu.")
@@ -103,6 +114,25 @@ class JobInput(Input):
 
 
 JDLine = Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class CareerProfileInput(Input):
+    skills: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=50)
+    targetRole: str = Field(default="", max_length=160)
+    industry: str = Field(default="", max_length=120)
+    location: str = Field(default="", max_length=120)
+    workMode: WorkMode | None = None
+    salaryExpectation: SalaryAmount | None = None
+    experienceYears: Annotated[int, Field(strict=True, ge=0, le=60)] | None = None
+    experience: str = Field(default="", max_length=3000)
+    education: str = Field(default="", max_length=2000)
+    certifications: str = Field(default="", max_length=2000)
+    projects: str = Field(default="", max_length=3000)
+    embeddingAllowed: bool = False
+
+
+class CareerCVPreviewInput(Input):
+    cvId: str = Field(min_length=1, max_length=36)
 
 
 class CriterionSuggestionInput(Input):

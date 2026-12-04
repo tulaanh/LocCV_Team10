@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select, update
 
@@ -8,6 +10,7 @@ from ..presenters import timestamp, company_data, job_data, paginate, profile, p
 from ..schemas import CompanyInput, ProfileInput
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger("uvicorn.error").getChild("recommendations")
 
 
 @router.get("/me")
@@ -105,12 +108,14 @@ def saved_jobs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=10
 
 
 @router.put("/me/saved-jobs/{job_id}")
-def save_job(job_id: str, user=Depends(candidate), db=Depends(get_db)):
+def save_job(job_id: str, from_recommendations: bool = False, user=Depends(candidate), db=Depends(get_db)):
     if not db.get(Job, job_id):
         raise HTTPException(404, "Không tìm thấy việc làm.")
     if not db.get(SavedJob, (user.id, job_id)):
         db.add(SavedJob(user_id=user.id, job_id=job_id))
         db.commit()
+        if from_recommendations:
+            logger.info("recommendation_conversion action=save")
     return {"saved": True}
 
 
