@@ -1,8 +1,8 @@
 # LOCCV — Tuyển dụng và lọc CV bằng AI
 
-React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc NineRouter với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
+React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini API (sàng lọc CV & tạo JD nháp) và Jina Embeddings v3 (gợi ý kỹ năng & gợi ý việc làm) với kết quả JSON được xác minh. Hai luồng: ứng viên tìm việc/nhận gợi ý/ứng tuyển và nhà tuyển dụng đăng tin có AI/nhận & nhập CV để sàng lọc, đối chiếu bằng chứng và quản lý tiến độ.
 
-Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). Bộ kiểm thử hiện tại đạt 156 ca backend (`pytest`) và 14 ca frontend (`vitest`); chưa có đánh giá độ chính xác AI thật cho prompt `hr-screening-v1`. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend (`Chờ sàng lọc`, `Đang rà soát`, `Hồ sơ tiềm năng`, `Mời phỏng vấn`, `Chưa phù hợp`); AI không tự quyết định trạng thái.
+Kết luận rà soát hiện hành: [SYSTEM_AUDIT.md](docs/SYSTEM_AUDIT.md). Bộ kiểm thử hiện tại đạt **175 ca backend (`pytest`)**, **17 ca frontend (`vitest`)** và **38 ca E2E trình duyệt (`playwright`, `LOCCV_E2E_FAKE_AI=1`)**; đã xác minh kết nối Gemini thật (`gemini-3.5-flash-lite`) qua `backend.check_services --test-ai`, nhưng chưa hoàn tất chấm nhãn độc lập và đo độ chính xác AI thật cho prompt `hr-screening-v2` trên `artifacts/benchmark-v2`. Trạng thái hồ sơ do nhà tuyển dụng đặt và được lưu ở backend (`Chờ sàng lọc`, `Đang rà soát`, `Hồ sơ tiềm năng`, `Mời phỏng vấn`, `Chưa phù hợp`); AI không tự quyết định trạng thái.
 
 ## Chạy local trên Windows
 
@@ -36,9 +36,9 @@ Gemini và Jina là các dịch vụ tùy chọn, cần mạng và khóa riêng 
 
 ### Sàng lọc HR theo tiêu chí Bắt buộc / Ưu tiên và bộ nhãn độc lập
 
-Phiên bản hiện hành dùng prompt `hr-screening-v1`. Trong form Đăng/Sửa tin, nhà tuyển dụng có thể chọn **Đăng tin truyền thống** hoặc **Đăng tin có AI** (gợi ý kỹ năng từ kho JD qua Jina v3, xem mẫu yêu cầu TopCV và tạo JD nháp bằng Gemini khi cấu hình `GEMINI_JOB_DRAFT_MODEL`), cấu hình tiêu chí **Bắt buộc (Must-have)** / **Ưu tiên (Nice-to-have)** cùng quy tắc đáp ứng đầy đủ/một phần (không cần chia trọng số `%`), rồi xác nhận. Kết quả AI đối chiếu từng tiêu chí kèm trích dẫn nguyên văn, điểm mạnh/rủi ro và câu hỏi phỏng vấn; backend phân loại tất định thành **Đề xuất phỏng vấn**, **Cân nhắc · Cần làm rõ** hoặc **Chưa phù hợp hiện tại** và không tự loại ứng viên. Tin chưa có rubric riêng tiếp tục được tách tiêu chí tất định từ JD. Chạy `python -m alembic upgrade head` để cập nhật schema mới nhất (`20261204_job_recommendations`); kết quả prompt trước đó cần phân tích lại.
+Phiên bản hiện hành dùng prompt `hr-screening-v2` với quy tắc phân loại `hr-screening-v1`. Trong form Đăng/Sửa tin, nhà tuyển dụng có thể chọn **Đăng tin truyền thống** hoặc **Đăng tin có AI** (gợi ý kỹ năng từ kho JD qua Jina v3, xem mẫu yêu cầu TopCV và tạo JD nháp bằng Gemini khi cấu hình `GEMINI_JOB_DRAFT_MODEL`), cấu hình tiêu chí **Bắt buộc (Must-have)** / **Ưu tiên (Nice-to-have)** cùng quy tắc đáp ứng đầy đủ/một phần (không cần chia trọng số `%`), rồi xác nhận. Kết quả AI đối chiếu từng tiêu chí kèm trích dẫn nguyên văn, điểm mạnh/rủi ro và câu hỏi phỏng vấn; backend phân loại tất định thành **Đề xuất phỏng vấn**, **Cân nhắc · Cần làm rõ** hoặc **Chưa phù hợp hiện tại** và không tự loại ứng viên. Tin chưa có rubric riêng tiếp tục được tách tiêu chí tất định từ JD. Chạy `python -m alembic upgrade head` để cập nhật schema mới nhất (`20261204_job_recommendations`); kết quả prompt trước đó cần phân tích lại.
 
-Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người trong `artifacts/benchmark-v1`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, MAE cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo AI thật cho `hr-screening-v1`; điểm trong báo cáo 11/11 thuộc bản cũ.
+Đã chuẩn bị 15 CV–JD giả lập, 60 ô nhãn mỗi người tương thích `hr-screening-v1` trong `artifacts/benchmark-v2`. Rubric mẫu chưa được xác nhận và nhãn đang trống. Nhóm cần xác nhận rubric, hai người chấm độc lập và thống nhất nhãn trước khi đo. Hướng dẫn/lệnh chuẩn bị, so sánh người chấm, chạy AI và báo cáo coverage, accuracy, F1, độ ổn định cùng từng ca sai: [RUBRIC_AND_BENCHMARK](docs/RUBRIC_AND_BENCHMARK.md). Chỉ lệnh `benchmark run` / `stability` gọi AI thật, hạn mức 20/ngày giữ nguyên. Chưa có kết quả đo độ chính xác AI thật cho `hr-screening-v2`; điểm trong báo cáo 11/11 thuộc bản cũ.
 
 - Ứng viên: đăng ký/đăng nhập, hồ sơ nghề nghiệp, tìm/lưu việc, ứng tuyển (cho phép nộp lại nhiều lần/nhiều CV cho cùng một tin), rút hồ sơ đã nộp (`DELETE /api/applications/{id}`), theo dõi trạng thái và nhận thông báo.
 - Career Lab: nhập kỹ năng để xem tỷ lệ khớp và kỹ năng còn thiếu ở từng tin, hỗ trợ tên tương đương như JS/JavaScript, TS/TypeScript, ReactJS/React. Đây là đối chiếu từ khóa, không phải điểm AI; không lưu kỹ năng nhập vào tài khoản.
@@ -75,13 +75,14 @@ Lệnh đầu tạo 15 CV DOCX giả lập + 3 yêu cầu tuyển dụng + nhãn
 
 Worker, preflight và evaluation dùng chung hạn mức AI trong DB; fallback định dạng cũng tính lượt. Evaluation dùng cùng cách che thông tin liên hệ với worker và bỏ qua các CV chưa gọi khi gặp lỗi xác thực/quota. Dashboard tuyển dụng hiển thị hạn mức chung theo ngày UTC; trạng thái đã bật chỉ phản ánh cấu hình, không bảo đảm provider đang kết nối được.
 
-Nếu máy khác chạy được nhưng máy bạn báo AI từ chối truy cập, đối chiếu `AI_PROVIDER`, `NINE_ROUTER_BASE_URL`, `NINE_ROUTER_MODEL` và khóa do chính router đó cấp. Mỗi máy có `.env` riêng; sau khi đổi cấu hình phải khởi động lại backend. Kiểm tra xác thực mà không gửi CV hoặc gọi model tạo nội dung:
+Nếu máy khác chạy được nhưng máy bạn báo AI từ chối truy cập, đối chiếu `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_JOB_DRAFT_MODEL` và `JINA_API_KEY` trong `.env`. Mỗi máy có `.env` riêng; sau khi đổi cấu hình phải khởi động lại backend. Kiểm tra kết nối DB, private CV bucket và gọi thử 1 lượt Gemini thật với dữ liệu giả lập:
 
 ```powershell
-./.venv/Scripts/python.exe -m backend.check_services --check-ai-access
+./.venv/Scripts/python.exe -m backend.check_services --setup-storage
+./.venv/Scripts/python.exe -m backend.check_services --test-ai
 ```
 
-HTTP 401 ở lệnh này là lỗi cổng xác thực, chưa đến bước chấm nội dung CV. Không đưa API key vào chat hoặc file Git. OCR dùng thư viện trong `backend/requirements.txt`; nếu đã cài backend từ trước, chạy lại lệnh cài dependencies. Dockerfile đã thêm thư viện hệ thống cần cho OCR, chưa xác minh Docker build trong môi trường hiện tại.
+HTTP 401/403 ở lệnh `--test-ai` là lỗi xác thực hoặc quyền truy cập model. Không đưa API key vào chat hoặc file Git. OCR dùng thư viện trong `backend/requirements.txt`; nếu đã cài backend từ trước, chạy lại lệnh cài dependencies. Dockerfile đã thêm thư viện hệ thống cần cho OCR, chưa xác minh Docker build trong môi trường hiện tại.
 
 ## Build và triển khai
 
@@ -106,7 +107,7 @@ Phần đối chiếu gồm ba bước: đọc nguồn/bằng chứng, chọn nh
 
 ## Hồ sơ và trải nghiệm sử dụng
 
-Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, phần lấy kỹ năng và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực và giới thiệu. Hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích phân loại tất định Bắt buộc / Ưu tiên kèm ví dụ minh họa. Migration hiện hành: `20261130_skill_suggestions`; chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart` sau cập nhật.
+Tải CV dùng vùng chọn/kéo thả thống nhất trên trang ứng tuyển, phần lấy kỹ năng và nhập CV theo đợt. Phân trang chỉ hiện khi có hơn một trang. Hồ sơ ứng viên lưu chuyên môn, khu vực và giới thiệu. Hồ sơ nhà tuyển dụng lưu vai trò người phụ trách và doanh nghiệp. Doanh nghiệp có lĩnh vực, quy mô, website, địa chỉ và kênh tuyển dụng công khai trên tin. Trang Về AI giải thích phân loại tất định Bắt buộc / Ưu tiên kèm ví dụ minh họa. Migration hiện hành: `20261204_job_recommendations`; chạy `python -m alembic upgrade head`, `npm run build` và `.\scripts\start_backend.ps1 -Restart` sau cập nhật.
 
 ## Tối ưu tải dữ liệu và nộp CV
 
@@ -114,7 +115,7 @@ Trang việc làm công khai không chờ khởi tạo Supabase Auth. Các GET c
 
 Ứng viên tải tệp hoặc nhập nội dung CV khi ứng tuyển. Hồ sơ nghề nghiệp có thể đọc tệp CV để gợi ý kỹ năng mà không lưu tệp. Form hiển thị đang tải/đọc CV hoặc đang gửi hồ sơ thay vì phần trăm tiến độ giả. PDF scan vẫn cần OCR, thời gian còn phụ thuộc file, mạng và dịch vụ bên ngoài. Tiêu chí rubric trong JD được thu gọn mặc định, mở Cách hồ sơ được đánh giá để xem chi tiết.
 
-Đo truy vấn với `python -m scripts.measure_queries` trên SQLite giả lập 20 bản ghi: việc làm 22 → 3 SELECT, hồ sơ 65 → 8 SELECT. Đây là số lượt truy vấn, không phải tỷ lệ tăng tốc thực tế; số đo thời gian cục bộ/mạng biến động và không bảo đảm độ trễ production.
+Đo truy vấn với `python -m scripts.measure_queries` trên SQLite giả lập 20 bản ghi: việc làm 22 → 1 SELECT, hồ sơ 65 → 7 SELECT. Đây là số lượt truy vấn, không phải tỷ lệ tăng tốc thực tế; số đo thời gian cục bộ/mạng biến động và không bảo đảm độ trễ production.
 
 ### Hồ sơ nghề nghiệp và gợi ý việc làm
 

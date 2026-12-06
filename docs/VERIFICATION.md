@@ -1,3 +1,17 @@
+# Xác minh rà soát hệ thống ngày 06/12/2026
+
+- **Kiểm thử tự động**: Backend **175 ca đạt** (`pytest`, 6 warning deprecation/reflection SQLite), frontend **17 ca đạt** (`vitest`), Playwright **38 ca đạt** (`LOCCV_E2E_FAKE_AI=1`, gồm desktop 1440px và mobile 390px), `tsc -b && vite build` đạt 0 lỗi.
+- **Sửa lỗi trong đợt xác minh**:
+  - Di chuyển 22 file thử nghiệm chưa track ra khỏi repo để loại bỏ lỗi biên dịch TypeScript và lỗi tách 2 nhánh migration Alembic (`20261126_recruitment_ops`).
+  - Khởi tạo lại `.venv`, sửa thiếu `import httpx` trong `backend/check_services.py`.
+  - Cập nhật `src/components/CareerProfilePanel.tsx` để hợp nhất kỹ năng trích xuất từ CV theo đúng chữ hoa/thường chuẩn hóa khi hồ sơ trước đó đã lưu từ onboarding.
+  - Gỡ bản ghi revision mồ côi `20261126_recruitment_ops` khỏi `alembic_version` và chạy `alembic upgrade head` thành công trên Supabase PostgreSQL.
+  - Cấu hình `GEMINI_JOB_DRAFT_MODEL=gemini-3.5-flash-lite` và bổ sung `GEMINI_JOB_DRAFT_MODEL`, `JINA_API_KEY` vào `render.yaml`.
+- **Dịch vụ thật & hiệu năng**: PostgreSQL Supabase ở migration `20261204_job_recommendations`, đủ **15 bảng nghiệp vụ bật RLS**; private CV bucket `cvs` đạt; `python -m backend.check_services --test-ai` gọi **Gemini thật** (`gemini-3.5-flash-lite`) thành công (đúng schema `AIResult` và vượt qua kiểm tra trích dẫn). `npm audit` báo 0 lỗ hổng; `pip check` sạch. Đo `scripts.measure_queries` trên SQLite 20 bản ghi: `/api/jobs` **1 SELECT** (giảm từ 22), `/api/jobs/{id}/applications` **7 SELECT** (giảm từ 65).
+- **Benchmark AI**: Đã tạo `artifacts/benchmark-v2` tương thích `hr-screening-v1` (15 CV, 60 ô nhãn/người đang trống); chưa hoàn tất chấm nhãn độc lập 2 người và chạy đo chất lượng AI thật cho `hr-screening-v2`. Chưa chạy Docker build và chưa kiểm thử redeploy mới trên Render trong đợt này.
+
+## Lịch sử xác minh
+
 # Xác minh rà soát hệ thống ngày 12/11/2026
 
 Backend 117 ca đạt (5 warning thư viện/reflection SQLite), frontend 14 ca đạt, Playwright 22 luồng đạt; production build thành công. Hai ca backend mới kiểm tra tin đóng chặn toàn bộ đầu vào CV và quyền/lưu bốn trạng thái không thay đổi kết quả AI. Hai luồng trình duyệt mới kiểm tra trạng thái phản hồi ngay, không bị polling ghi đè, rollback khi lỗi, persist qua reload/tài khoản ứng viên và liên kết sai. Dịch vụ ngoài được giả lập; các kết quả này không phải đo độ chính xác model.

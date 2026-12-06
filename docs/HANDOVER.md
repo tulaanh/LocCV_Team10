@@ -17,7 +17,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Lệnh Copy-Item chỉ dùng khi chưa có .env; không chép đè cấu hình đang sử dụng. Điền DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_CV_BUCKET và nhóm biến AI theo docs/DEPLOYMENT.md. Giữ khóa thật bên ngoài Git. Chọn AI_PROVIDER=nine_router hoặc gemini; endpoint NineRouter phải là HTTPS kết thúc bằng /v1 và dùng khóa do router tương ứng cấp.
+Lệnh Copy-Item chỉ dùng khi chưa có .env; không chép đè cấu hình đang sử dụng. Điền `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_CV_BUCKET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_JOB_DRAFT_MODEL` và `JINA_API_KEY` theo `docs/DEPLOYMENT.md`. Giữ khóa thật bên ngoài Git.
 
 ```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
@@ -36,22 +36,24 @@ PDF tối đa 5 MB, 50 trang; OCR tối đa 5 trang ảnh trong 45 giây. Văn b
 
 ## Luồng nhà tuyển dụng
 
-Đăng ký vai trò nhà tuyển dụng, thiết lập doanh nghiệp, tạo tin và chọn trọng số tổng 100%. Nhận ứng tuyển hoặc nhập tối đa 10 CV mỗi đợt khi có quyền sử dụng và gửi AI. Một file lỗi không làm mất toàn bộ file hợp lệ trong đợt.
+Đăng ký vai trò nhà tuyển dụng, thiết lập doanh nghiệp, tạo tin (truyền thống hoặc có AI gợi ý kỹ năng Jina v3 + tạo JD nháp Gemini) và xác nhận tiêu chí **Bắt buộc / Ưu tiên**. Nhận ứng tuyển hoặc nhập tối đa 10 CV mỗi đợt khi có quyền sử dụng và gửi AI. Một file lỗi không làm mất toàn bộ file hợp lệ trong đợt.
 
-Dashboard của vị trí thống kê toàn bộ hồ sơ theo trạng thái, số kết quả AI hiện hành và phản hồi đối chiếu. Mở Xem giải thích để đọc điểm và bằng chứng; phần kiểm chứng cho phép xem văn bản nguồn, snapshot yêu cầu và lưu điểm/nhận xét riêng. Đổi trạng thái hồ sơ bằng danh sách trạng thái; xuất CSV để lưu kết quả. Sửa yêu cầu hoặc trọng số tạo revision mới và cần phân tích lại.
+Dashboard của vị trí thống kê toàn bộ hồ sơ theo 5 trạng thái, phân bố đề xuất AI hiện hành và tỷ lệ đồng thuận AI–HR. Mở **Xem phiếu sàng lọc** để đọc đối chiếu từng tiêu chí, trích dẫn nguyên văn và câu hỏi phỏng vấn; phần kiểm chứng cho phép xem văn bản nguồn, snapshot tiêu chí và lưu nhận định/kết luận sàng lọc riêng của HR. Đổi trạng thái hồ sơ bằng danh sách trạng thái; xuất CSV để lưu kết quả. Sửa yêu cầu hoặc tiêu chí tạo revision mới và cần phân tích lại.
 
 ## Kiểm tra trước demo
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend.check_services --check-ai-access
+.\.venv\Scripts\python.exe -m backend.check_services --setup-storage
+.\.venv\Scripts\python.exe -m backend.check_services --test-ai
 .\.venv\Scripts\python.exe -m pytest backend/tests -q
 npm test
 npm run build
 npx playwright install chromium
+$env:LOCCV_E2E_FAKE_AI = "1"
 npm run test:e2e
 ```
 
-Access check không gọi model tạo nội dung. `--test-ai` và `backend.evaluate` có dùng lượt hạn mức chung. Hiện giữ 20 lượt/ngày; ngày 11/11 bộ đánh giá đã gặp hết hạn mức. 00:00 UTC tương ứng 07:00 Việt Nam là mốc ngày mới. Không tăng hạn mức hoặc sửa bảng quota để vượt lựa chọn của người vận hành.
+`--test-ai`, `backend.evaluate` và `backend.benchmark run/stability` gọi Gemini thật và dùng chung hạn mức ngày (mặc định 20 lượt/ngày UTC, tương ứng 07:00 Việt Nam). Không xóa bảng `ai_usage` hay thay kết quả lỗi bằng kết quả giả.
 
 ## Gói cần nộp
 
@@ -63,4 +65,4 @@ Access check không gọi model tạo nội dung. `--test-ai` và `backend.evalu
 
 ## Các việc nhóm cần hoàn tất trước nghiệm thu chính thức
 
-Bổ sung tên thành viên, lớp và thông tin học phần theo mẫu của giảng viên. Nếu phải nộp link online, triển khai theo DEPLOYMENT và quay video có provider thật khi còn quota. Đánh giá đủ tập CV, lập tập nhãn do người chấm độc lập, ghi model nền thực sự của alias HR-TECH. Chưa được công bố “AI đạt độ chính xác 80%” trước khi đủ dữ liệu và kiểm tra điều kiện targetMet.
+Bổ sung tên thành viên, lớp và thông tin học phần theo mẫu của giảng viên. Nếu phải nộp link online, triển khai theo `docs/DEPLOYMENT.md` và quay video có dịch vụ thật. Hoàn tất chấm nhãn độc lập 2 người trên `artifacts/benchmark-v2`, chạy `backend.benchmark run/report/stability` và `backend.evaluate` đủ 15/15 CV với Gemini (`gemini-3.5-flash-lite`) rồi cập nhật kết quả vào báo cáo. Chưa được công bố đạt ngưỡng độ chính xác trước khi đủ dữ liệu và kiểm tra điều kiện nghiệm thu.

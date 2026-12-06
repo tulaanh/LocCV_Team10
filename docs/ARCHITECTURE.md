@@ -1,66 +1,78 @@
 # Kiến trúc LOCCV
 
-## Rubric theo yêu cầu ngày 12/11/2026
+Cập nhật ngày 06/12/2026 (migration `20261204_job_recommendations`, prompt `hr-screening-v2`, quy tắc `hr-screening-v1`).
 
-Job có `rubric` và `rubric_confirmed`; API yêu cầu tổng trọng số 100%, ID duy nhất, quy tắc đầy đủ/một phần và xác nhận. Snapshot lưu cả rubric và `requirement-status-v1`. Prompt cv-match-v3 trả `requirementMatches`; worker xác minh đủ ID/trích dẫn và backend quy đổi trạng thái thành điểm rồi tổng hợp nhóm. Tin cũ không có rubric giữ cách tính ba nhóm. Bộ chấm độc lập và báo cáo cấp yêu cầu chạy bằng `backend.benchmark`; bộ nhãn khởi đầu chưa có người chấm. Migration hiện hành là `20261112_job_rubric`.
+## Sơ đồ thành phần
 
 ```mermaid
 flowchart LR
-  Browser[React / TypeScript] -->|email + password| Auth[Supabase Auth]
+  Browser[React 19 / TypeScript] -->|email + password| Auth[Supabase Auth]
   Auth -->|access token| Browser
   Browser -->|Bearer token + API| API[FastAPI trên Render]
   API -->|xác minh token| Auth
-  API --> DB[(Supabase PostgreSQL)]
-  API --> Files[Supabase Storage private]
+  API --> DB[(Supabase PostgreSQL - 15 bảng RLS)]
+  API --> Files[Supabase Storage private - bucket cvs]
   Worker[Worker một process] --> DB
-  Worker -->|văn bản + yêu cầu| Gemini[Gemini hoặc NineRouter JSON schema]
+  Worker -->|văn bản CV + tiêu chí| Gemini[Gemini API - gemini-3.5-flash-lite]
+  API -->|tạo JD nháp| Gemini
+  API -->|gợi ý kỹ năng| Jina[Jina Embeddings v3]
+  Worker -->|vector việc làm & hồ sơ| Jina
   API -->|phục vụ dist| Browser
 ```
 
-## Dữ liệu
+## Dữ liệu (15 bảng nghiệp vụ)
 
 ```mermaid
 erDiagram
   USERS ||--o| COMPANIES : owns
+  USERS ||--o| CAREER_PROFILES : maintains
   COMPANIES ||--o{ JOBS : publishes
+  JOBS ||--o| JOB_RECOMMENDATION_VECTORS : indexed_by
+  USERS ||--o{ RECOMMENDATION_DISMISSALS : hides
+  JOBS ||--o{ RECOMMENDATION_DISMISSALS : dismissed_in
   USERS ||--o{ CVS : uploads
   USERS ||--o{ APPLICATIONS : submits
   JOBS ||--o{ APPLICATIONS : receives
   CVS ||--o{ APPLICATIONS : attached_to
   APPLICATIONS ||--o{ ANALYSES : evaluated_by
   JOBS ||--o{ ANALYSES : revision_snapshot
+  APPLICATIONS ||--o{ STATUS_NOTIFICATIONS : notifies_candidate
+  APPLICATIONS ||--o{ RECRUITER_NOTIFICATIONS : notifies_recruiter
   USERS ||--o{ SAVED_JOBS : saves
   JOBS ||--o{ SAVED_JOBS : referenced_by
   ANALYSES ||--o| ANALYSIS_REVIEWS : human_verification
   USERS ||--o{ ANALYSIS_REVIEWS : reviews
 ```
 
-`Application.candidate_id` có thể null khi nhà tuyển dụng nhập CV, không tự tạo tài khoản ứng viên. Unique `(job_id, candidate_id)` ngăn ứng tuyển trùng. CV gắn với hồ sơ không được xóa qua API để tránh phá lịch sử.
+Bảng độc lập bổ sung: `ai_usage` (đếm lượt gọi AI chung theo ngày UTC) và `criterion_suggestion_indexes` (chỉ mục kỹ năng/tiêu chí và mẫu JD TopCV cho gợi ý đăng tin).
 
-Mỗi Analysis lưu snapshot yêu cầu và trọng số bất biến. Revision tăng khi nội dung dùng để đánh giá thay đổi. Bảng xếp hạng/CSV chỉ lấy revision, model và prompt version hiện hành. Lịch sử vẫn cho xem kết quả cũ kèm nhãn cần đánh giá lại.
+`Application.candidate_id` có thể null khi nhà tuyển dụng nhập CV, không tự tạo tài khoản ứng viên. Ứng viên được phép nộp nhiều lần/nhiều CV cho cùng một tin và rút hồ sơ (`DELETE /api/applications/{id}`). CV đã gắn với hồ sơ không bị xóa nhầm qua API xóa CV chưa sử dụng.
+
+Mỗi `Analysis` lưu snapshot tiêu chí bất biến (`criteria`, `criteriaSource`, `rubricConfirmed`, `screeningVersion`). Revision tăng khi nội dung dùng để đánh giá thay đổi. Bảng kết quả/CSV chỉ lấy revision, model và prompt version hiện hành (`hr-screening-v2`). Lịch sử vẫn giữ kết quả cũ kèm nhãn cần đánh giá lại.
 
 ## Ranh giới truy cập
 
-Supabase Auth quản lý mật khẩu và refresh token. Browser dùng public anon key; service-role key và DB URL chỉ nằm trên server. Backend gọi `/auth/v1/user` để xác minh access token; không tin sessionStorage hoặc JWT chưa xác minh.
+Supabase Auth quản lý mật khẩu và refresh token (chế độ `LOCCV_LOCAL_MODE=true` chỉ hoạt động với `APP_ENV=development` và SQLite cục bộ). Browser dùng public anon key; service-role key, `GEMINI_API_KEY`, `JINA_API_KEY` và `DATABASE_URL` chỉ nằm trên server. Backend gọi `/auth/v1/user` để xác minh access token; không tin JWT chưa xác minh.
 
-Lần truy cập đầu tạo hồ sơ từ vai trò đăng ký candidate/recruiter. Sau đó vai trò được lấy từ database, không thay bằng metadata người dùng sửa. Không có vai trò admin trong API.
+Lần truy cập đầu tạo hồ sơ từ vai trò đăng ký `candidate`/`recruiter`. Sau đó vai trò cố định theo database, không thay bằng metadata phía trình duyệt. Không có vai trò admin trong API.
 
-Các bảng nghiệp vụ bật RLS và không có policy cho client truy cập trực tiếp. Backend phải kết nối bằng role server có quyền truy cập schema. CV bucket private, không thêm policy public. Mọi signed URL đều đi qua kiểm tra chủ CV hoặc chủ tin nhận hồ sơ, hạn 60 giây. Không bật access log Uvicorn để tránh ghi URL nhạy cảm.
+Toàn bộ 15 bảng nghiệp vụ bật RLS trên PostgreSQL và thu hồi quyền từ `PUBLIC`, `anon`, `authenticated`. CV bucket `cvs` là private. Mọi signed URL đều đi qua kiểm tra chủ CV hoặc chủ tin nhận hồ sơ, hết hạn sau 60 giây. Không bật access log Uvicorn để tránh ghi URL nhạy cảm.
 
-## Worker
+## Worker và AI
 
-Chạy đúng một Uvicorn process, một instance. Worker tuần tự đọc hàng đợi DB, tính quota ngày UTC và ghi kết quả. Graceful shutdown trả công việc về pending; phục hồi công việc bị gián đoạn dựa trên lease khi restart. Không mở rộng nhiều replica trước khi bổ sung distributed queue/lease phù hợp.
+Chạy đúng một Uvicorn process, một instance.
+- `AnalysisWorker`: đọc tuần tự hàng đợi DB (`pending` → `running` có lease → `completed`/`failed`), kiểm soát hạn mức ngày UTC, che email/SĐT trước khi gửi Gemini, xác minh JSON schema + trích dẫn nguyên văn, thử sửa trích dẫn/định dạng khi cần, hạ mức kỹ năng chỉ liệt kê thiếu ngữ cảnh (`limit_listed_skills`) và áp dụng quy tắc phân loại tất định `hr-screening-v1` (`interview` / `clarify` / `hold`). Graceful shutdown trả công việc về `pending`; phục hồi công việc bị gián đoạn dựa trên lease khi restart.
+- `recommendation_worker`: làm mới vector Jina v3 theo lô cho các tin mở và hồ sơ nghề nghiệp được ứng viên đồng ý. Khi thiếu `JINA_API_KEY` hoặc dịch vụ gián đoạn, API gợi ý tự chuyển sang xếp hạng tất định theo kỹ năng, vị trí, ngành nghề và sở thích.
 
-Dịch vụ AI chỉ nhận văn bản và snapshot; không gửi file gốc, không bật tools hay truy cập URL trong CV. Email và chuỗi điện thoại được che ở bước gửi AI; đây không phải bảo đảm ẩn danh hoàn toàn. Điểm thành phần được xác thực, bằng chứng phải có trong văn bản đầu vào. Lỗi không được thay bằng điểm 0.
+## Thư mục chính
 
-## Thư mục
-
-- `backend/routes`: API theo nghiệp vụ; `models`, `schemas`, `presenters`: dữ liệu và wire format.
-- `backend/files.py`: kiểm tra/extract và Supabase Storage.
-- `backend/ai.py`: Gemini và NineRouter adapters, prompt, cache và worker.
-- `src/pages`, `src/components`, `src/lib`: giao diện, gọi API và xử lý trạng thái.
-- `backend/tests`, `e2e`: test có dịch vụ giả lập; production không import các module này.
+- `backend/routes`: API theo nghiệp vụ (`profiles`, `jobs`, `cvs`, `applications`, `quality`, `recommendations`); `models`, `schemas`, `presenters`, `rubric`: dữ liệu, wire format và quy tắc sàng lọc.
+- `backend/files.py`, `backend/pdf_text.py`, `backend/text_clean.py`: kiểm tra tệp, trích xuất PDF/DOCX, OCR local RapidOCR/ONNX và Supabase Storage.
+- `backend/ai.py`: adapter Gemini (`GeminiAnalyzer`), prompt `hr-screening-v2` và `JOB_DRAFT_PROMPT`, kiểm tra bằng chứng, cache và `AnalysisWorker`.
+- `backend/criteria.py`, `backend/criterion_embeddings.py`, `backend/recommendations.py`, `backend/recommendation_worker.py`: gợi ý kỹ năng/tiêu chí Jina v3 và hệ thống gợi ý việc làm.
+- `src/pages`, `src/components`, `src/lib`: giao diện React/TypeScript, cache công khai/riêng tư và gọi API.
+- `backend/tests`, `e2e`: kiểm thử tự động với dịch vụ giả lập; production không import các module này.
 
 ## Kiểm chứng bởi con người
 
-`analysis_reviews` lưu lần đối chiếu gần nhất theo analysis_id: người kiểm tra, nhận định, điểm đối chiếu, cơ sở nhận xét và thời gian. PUT cập nhật phản hồi; không thay đổi điểm AI. Chỉ chủ tin được đọc văn bản CV và ghi phản hồi. Bảng mới bật RLS trên PostgreSQL, không cấp policy client. API insights đếm toàn bộ hồ sơ và tính sai số tuyệt đối trung bình trên phân tích hoàn tất thuộc revision/model/prompt hiện tại. Đây là chỉ số phản hồi vận hành, không phải độ chính xác độc lập.
+`analysis_reviews` lưu lần đối chiếu gần nhất theo `analysis_id`: người kiểm tra, nhận định (`agree`/`disagree`/`needs_verification`), kết luận sàng lọc độc lập của HR (`humanRecommendation`), ghi chú cơ sở và thời gian. PUT cập nhật phản hồi mà không ghi đè kết quả AI. API `/api/jobs/{id}/insights` thống kê toàn bộ hồ sơ và tính `agreementRate` trên các phản hồi đã kết luận (`agree`/`disagree`). Đây là chỉ số giám sát vận hành, chưa phải độ chính xác trên tập nhãn độc lập.

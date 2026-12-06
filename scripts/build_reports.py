@@ -28,7 +28,7 @@ def format_text(s):
 def footer(canvas, doc):
     canvas.setFont('DocFont',8)
     canvas.setFillColor(HexColor('#62736a'))
-    canvas.drawString(46,28,'LOCCV  /  Nhóm 10  /  11 tháng 11 năm 2026')
+    canvas.drawString(46,28,'LOCCV  /  Nhóm 10  /  06 tháng 12 năm 2026')
     canvas.drawRightString(A4[0]-46,28,str(doc.page))
 def architecture():
     d=Drawing(503,190)
@@ -46,7 +46,7 @@ def architecture():
     box(365,125,137,'Supabase','Auth / PostgreSQL / Storage')
     arrow(130,148,180,148);arrow(315,148,365,148)
     box(180,39,135,'Worker tuần tự','Hàng đợi trong database')
-    box(365,39,137,'Dịch vụ AI','NineRouter hoặc Gemini')
+    box(365,39,137,'Dịch vụ AI','Gemini API & Jina v3')
     arrow(247,125,247,85);arrow(315,62,365,62)
     d.add(String(0,62,'AI chỉ xử lý khi được đồng ý.',fontName='DocFont',fontSize=8))
     d.add(String(0,20,'Sơ đồ thành phần rút gọn. Backend xác minh token với Auth và lưu kết quả vào PostgreSQL.',fontName='DocFont',fontSize=8))

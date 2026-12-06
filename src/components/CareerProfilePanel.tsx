@@ -86,7 +86,10 @@ export function CareerProfilePanel({ recommendationsEnabled }: { recommendations
   }
 
   function addSkills() {
-    setSkillInput(parseSkills([skillInput, ...selected].join(", ")).join(", "));
+    const unique = new Map<string, string>();
+    for (const label of parseSkills(skillInput)) unique.set(normalizeSkill(label), label);
+    for (const label of selected) unique.set(normalizeSkill(label), label);
+    setSkillInput([...unique.values()].join(", "));
     setMessage("Đã thêm vào bản nháp. Bấm Lưu hồ sơ nghề nghiệp để xác nhận.");
     setPreview(null);
   }

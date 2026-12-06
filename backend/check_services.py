@@ -1,8 +1,8 @@
 """Explicit service preflight; --setup-storage creates a private CV bucket."""
 import argparse
 import asyncio
-import json
 
+import httpx
 from sqlalchemy import text
 
 from .ai import make_analyzer, reserve_ai_request, safe_error, validate_evidence

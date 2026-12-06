@@ -1,13 +1,14 @@
-# Rà soát hệ thống hiện tại — 12/11/2026 (Cập nhật 03/12/2026)
+# Rà soát hệ thống hiện tại — 12/11/2026 (Cập nhật 06/12/2026)
 
-Đây là bản kết luận hiện hành, thay cho các trạng thái lỗi API key và số kiểm thử cũ trong nhật ký SYSTEM_REVIEW.md. Phạm vi gồm mã nguồn frontend, API, quyền truy cập, lưu trữ, luồng tuyển dụng, worker AI, rubric, benchmark, kiểm thử và cấu hình bàn giao. Không phải chứng nhận không còn lỗi hay kiểm toán bảo mật độc lập.
+Đây là bản kết luận hiện hành, thay cho các trạng thái lỗi API key và số kiểm thử cũ trong nhật ký SYSTEM_REVIEW.md. Phạm vi gồm mã nguồn frontend, API, quyền truy cập, lưu trữ, luồng tuyển dụng, worker AI, gợi ý việc làm, rubric, benchmark, kiểm thử và cấu hình bàn giao. Không phải chứng nhận không còn lỗi hay kiểm toán bảo mật độc lập.
 
 > [!NOTE]
-> **Cập nhật 03/12/2026 (sau migration `20261130_skill_suggestions`):**
-> - Hệ thống sàng lọc đã chuyển sang `hr-screening-v1`: đánh giá theo tiêu chí **Bắt buộc (Must-have)** và **Ưu tiên (Nice-to-have)** (không chấm điểm `/100` hay trọng số `%`), phân loại tất định thành `Đề xuất phỏng vấn` / `Cân nhắc · Cần làm rõ` / `Chưa phù hợp hiện tại`, kèm câu hỏi phỏng vấn gợi ý.
-> - Phần đối chiếu con người lưu `humanRecommendation` và tính **tỷ lệ đồng thuận AI–HR** (`agreementRate`) thay cho điểm số và MAE.
-> - Đã bổ sung: cho phép ứng viên nộp nhiều hồ sơ/CV cho cùng một tin và rút hồ sơ (`DELETE /api/applications/{id}`), thông báo nhà tuyển dụng, lọc/tìm kiếm bảng kết quả AI (`bucket`, `q`), gợi ý kỹ năng/tiêu chí bằng Jina v3 và tạo JD nháp từ TopCV/Gemini.
-> - Kiểm thử xác minh gần nhất: **156 ca backend (`pytest`)**, **14 ca frontend (`vitest`)**, `tsc --noEmit` và `vite build` đạt; bộ E2E Playwright cần chạy lại khi kiểm thử trình duyệt.
+> **Cập nhật 06/12/2026 (sau migration `20261204_job_recommendations`):**
+> - Hệ thống chuyển hoàn toàn sang **Gemini API trực tiếp** (`gemini-3.5-flash-lite`), prompt sàng lọc `hr-screening-v2` với quy tắc phân loại tất định `hr-screening-v1` theo tiêu chí **Bắt buộc (Must-have)** và **Ưu tiên (Nice-to-have)** (`Đề xuất phỏng vấn` / `Cân nhắc · Cần làm rõ` / `Chưa phù hợp hiện tại`), kèm câu hỏi phỏng vấn và chế độ **Cần xem thủ công** khi AI lỗi.
+> - Bổ sung Career Onboarding, hồ sơ nghề nghiệp riêng tư, gợi ý việc làm (`Dành cho bạn`) dùng Jina v3 / xếp hạng dự phòng, gợi ý kỹ năng/tiêu chí TopCV và tạo JD nháp bằng Gemini (`GEMINI_JOB_DRAFT_MODEL`).
+> - Phần đối chiếu con người lưu `humanRecommendation` và tính **tỷ lệ đồng thuận AI–HR** (`agreementRate`).
+> - Kiểm thử xác minh ngày 06/12/2026: **175 ca backend (`pytest`)**, **17 ca frontend (`vitest`)**, **38 ca E2E Chromium (`playwright`, `LOCCV_E2E_FAKE_AI=1`)**, `tsc -b && vite build` đạt 0 lỗi; `npm audit` 0 lỗ hổng; `pip check` sạch; PostgreSQL Supabase ở `20261204_job_recommendations` với **15 bảng nghiệp vụ bật RLS**, private bucket `cvs` đạt và `backend.check_services --test-ai` xác minh gọi Gemini thật thành công.
+> - Đã chuẩn bị bộ benchmark tương thích `hr-screening-v1` tại `artifacts/benchmark-v2` (15 CV, 60 ô nhãn/người đang trống); chưa hoàn tất chấm nhãn 2 người và chạy đánh giá độ chính xác AI thật.
 
 ## Kết luận và bằng chứng
 
@@ -107,4 +108,4 @@ Lệnh và định dạng bộ nhãn: [RUBRIC_AND_BENCHMARK.md](RUBRIC_AND_BENCH
 
 Có thể demo các luồng hiện tại với dữ liệu tổng hợp và nói rõ AI hỗ trợ con người. Chưa có căn cứ tuyên bố độ chính xác đã được nghiệm thu, không thiên lệch, an toàn production hoặc hoàn thiện mọi nghiệp vụ tuyển dụng. Những hạng mục tiếp theo ngoài AI gồm nhật ký thao tác, xử lý xung đột nhiều phiên, idempotency import, reset mật khẩu, giới hạn request, giám sát, sao lưu/phục hồi được diễn tập và chính sách lưu/xóa dữ liệu.
 
-Các PDF báo cáo trong `output/pdf` được tạo ngày 11/11 và là bản lịch sử; chưa phản ánh đầy đủ rubric v3/các thay đổi sau đó. Khi nộp chính thức cần cập nhật báo cáo từ tài liệu hiện hành, thay số liệu bằng kết quả đánh giá thật và ghi rõ những phần chưa kiểm chứng.
+Các PDF báo cáo trong `output/pdf` đã được tạo lại ngày 06/12/2026 theo tài liệu cập nhật; khi hoàn tất chấm nhãn độc lập và đo AI thật trên `artifacts/benchmark-v2` hoặc triển khai public mới, cần cập nhật số liệu benchmark và xuất lại PDF trước khi nộp chính thức.
