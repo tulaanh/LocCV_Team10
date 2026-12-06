@@ -65,10 +65,13 @@ export type Analysis = {
   status: "pending" | "running" | "completed" | "failed";
   revision: number;
   stale: boolean;
+  configStale: boolean;
   score: number | null;
+  semanticScore: number | null;
   result: AIResult | null;
   error: string | null;
   model: string;
+  provider: "gemini" | "nine_router";
   promptVersion: string;
   updatedAt: string;
 };
@@ -90,4 +93,21 @@ export type Application = {
 export type AnalysisPage = Page<Analysis> & {
   counts: Record<Analysis["status"], number>;
   revision: number;
+};
+
+export type CandidateSearchResult = {
+  cvId: string;
+  candidateName: string;
+  filename: string;
+  score: number;
+  createdAt: string;
+  imported: boolean;
+};
+
+export type CandidateSearchPage = {
+  items: CandidateSearchResult[];
+  total: number;
+  limit: number;
+  threshold: number;
+  model: string;
 };

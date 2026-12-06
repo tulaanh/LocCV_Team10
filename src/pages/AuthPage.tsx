@@ -10,6 +10,7 @@ export function AuthPage({ register }: { register: boolean }) {
     [password, setPassword] = useState("");
   const [name, setName] = useState(""),
     [confirm, setConfirm] = useState("");
+  const [forgotPassword, setForgotPassword] = useState(false);
   const [role, setRole] = useState<Role>("candidate");
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
@@ -18,6 +19,28 @@ export function AuthPage({ register }: { register: boolean }) {
     event.preventDefault();
     setError("");
     setMessage("");
+    if (forgotPassword) {
+      setBusy(true);
+      try {
+        const client = await authClient();
+        if (!client)
+          throw new Error(
+            "Website chưa được cấu hình Supabase Auth. Liên hệ người quản lý dự án.",
+          );
+        const response = await client.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/?auth=reset`,
+        });
+        if (response.error) throw response.error;
+        setMessage(
+          "Nếu email này có tài khoản, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư của bạn.",
+        );
+      } catch (reason) {
+        setError((reason as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (register && password !== confirm) {
       setError("Mật khẩu xác nhận chưa khớp.");
       return;
@@ -81,11 +104,21 @@ export function AuthPage({ register }: { register: boolean }) {
         </a>
         <div className="auth-heading">
           <span className="eyebrow">HÀNH TRÌNH MỚI BẮT ĐẦU TẠI ĐÂY</span>
-          <h1>{register ? "Tạo tài khoản LOCCV" : "Chào mừng bạn trở lại"}</h1>
-          <p>Kết nối cơ hội, tìm người phù hợp.</p>
+          <h1>
+            {forgotPassword
+              ? "Đặt lại mật khẩu"
+              : register
+                ? "Tạo tài khoản LOCCV"
+                : "Chào mừng bạn trở lại"}
+          </h1>
+          <p>
+            {forgotPassword
+              ? "Nhập email để nhận liên kết đặt mật khẩu mới."
+              : "Kết nối cơ hội, tìm người phù hợp."}
+          </p>
         </div>
         <form onSubmit={submit}>
-          {register && (
+          {!forgotPassword && register && (
             <>
               <label>
                 Họ và tên
@@ -119,18 +152,20 @@ export function AuthPage({ register }: { register: boolean }) {
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <label>
-            Mật khẩu
-            <input
-              type="password"
-              autoComplete={register ? "new-password" : "current-password"}
-              minLength={8}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          {register && (
+          {!forgotPassword && (
+            <label>
+              Mật khẩu
+              <input
+                type="password"
+                autoComplete={register ? "new-password" : "current-password"}
+                minLength={8}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          )}
+          {!forgotPassword && register && (
             <label>
               Xác nhận mật khẩu
               <input
@@ -150,15 +185,57 @@ export function AuthPage({ register }: { register: boolean }) {
             </p>
           )}
           <button className="primary auth-submit" disabled={busy}>
-            {busy ? "Đang xử lý…" : register ? "Đăng ký" : "Đăng nhập"}
+            {busy
+              ? "Đang xử lý…"
+              : forgotPassword
+                ? "Gửi liên kết đặt lại"
+                : register
+                  ? "Đăng ký"
+                  : "Đăng nhập"}
           </button>
         </form>
-        <p className="auth-switch">
-          {register ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
-          <a className="text-button" href={register ? "#/login" : "#/register"}>
-            {register ? "Đăng nhập" : "Đăng ký"}
-          </a>
-        </p>
+        {forgotPassword ? (
+          <p className="auth-switch">
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                setForgotPassword(false);
+                setError("");
+                setMessage("");
+              }}
+            >
+              Quay lại đăng nhập
+            </button>
+          </p>
+        ) : (
+          <>
+            {!register && (
+              <p className="auth-switch">
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => {
+                    setForgotPassword(true);
+                    setError("");
+                    setMessage("");
+                  }}
+                >
+                  Quên mật khẩu?
+                </button>
+              </p>
+            )}
+            <p className="auth-switch">
+              {register ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
+              <a
+                className="text-button"
+                href={register ? "#/login" : "#/register"}
+              >
+                {register ? "Đăng nhập" : "Đăng ký"}
+              </a>
+            </p>
+          </>
+        )}
       </section>
     </main>
   );

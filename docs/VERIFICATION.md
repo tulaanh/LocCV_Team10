@@ -42,14 +42,12 @@ Ba E2E:
 
 Sau khi chủ dự án bổ sung cấu hình, đã xác minh PostgreSQL Supabase có đủ 8 bảng, RLS, migration mới nhất và bucket CV private. Supabase Auth đã phản hồi thành công; server local đã nhận cấu hình này.
 
-### Cập nhật NineRouter
+### Chỉ dùng Gemini trực tiếp
 
-- Đã chuyển provider được chọn sang `nine_router`, endpoint HTTPS do chủ dự án cung cấp, alias `HR-TECH` được xác nhận qua `/v1/models`.
-- Đã gọi AI thật một lần bằng CV giả lập qua NineRouter; kết quả đạt schema Pydantic và kiểm tra bằng chứng trích từ văn bản. Không gửi CV thật để chạy preflight.
-- Backend, công cụ preflight/evaluate, cache/queue và nhãn đồng ý gửi dữ liệu trên UI đã hỗ trợ provider được chọn. Khóa NineRouter chỉ lưu trong `.env`, không xuất hiện trong file tracked/unignored, public config hoặc repr của Settings.
-- Sau thay đổi: **45 test backend + 3 test frontend + 3 E2E đạt**, frontend build thành công.
-
-Chưa đo mục tiêu xếp hạng ≥80% trên đủ 15 CV; một lần preflight không chứng minh chất lượng toàn bộ tập dữ liệu. Chưa deploy LOCCV lên Render HTTPS hoặc kiểm tra persistence qua redeploy thật. Chưa chạy Docker build vì môi trường hiện tại không có Docker CLI. Gemini trực tiếp không phải provider đang dùng; không suy đoán model phía sau alias NineRouter.
+- Phân tích CV và embedding hiện gọi trực tiếp Gemini API. NineRouter đã bị loại khỏi runtime, cấu hình mẫu và Render manifest.
+- 20 CV thử nghiệm trước đây được đưa vào hàng đợi khi NineRouter còn được chọn; các lần gọi đó bị từ chối. Lịch sử vẫn được giữ và hiển thị như kết quả từ cấu hình cũ, không tự chạy lại.
+- Khóa Gemini đang cấu hình tại workspace chưa được xác thực thành công ở lần thử gần nhất (Gemini trả 401). Cần thay bằng API key hợp lệ rồi chạy `python -m backend.check_services --test-ai`; không tuyên bố preflight trực tiếp Gemini đạt cho tới khi lệnh đó thành công.
+- Chưa đo mục tiêu xếp hạng ≥80% trên đủ 15 CV; một lần preflight không chứng minh chất lượng toàn bộ tập dữ liệu. Chưa deploy LOCCV lên Render HTTPS hoặc kiểm tra persistence qua redeploy thật. Chưa chạy Docker build vì môi trường hiện tại không có Docker CLI.
 
 Để hoàn tất nghiệm thu online, làm theo [DEPLOYMENT](DEPLOYMENT.md), chạy preflight, đánh giá AI và quay lại hai luồng trên website đã deploy. Không coi 39 test đã qua là bằng chứng đạt chất lượng AI hoặc đã hoàn thành triển khai cloud.
 

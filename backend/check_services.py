@@ -13,7 +13,7 @@ from .database import make_database
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup-storage", action="store_true")
-    parser.add_argument("--test-ai", action="store_true", help="Makes one AI request with fictional data through the configured provider")
+    parser.add_argument("--test-ai", action="store_true", help="Makes one direct Gemini request with fictional data")
     args = parser.parse_args()
     settings = Settings()
     missing = [name for name, value in {"SUPABASE_URL": settings.supabase_url, "SUPABASE_ANON_KEY": settings.supabase_anon_key, "SUPABASE_SERVICE_ROLE_KEY": settings.supabase_service_role_key}.items() if not value]
@@ -52,7 +52,7 @@ def main():
                 validate_evidence(result, cv_text)
             except Exception as error:
                 raise SystemExit("AI preflight failed: " + safe_error(error)) from None
-            print(f"AI structured response and evidence: OK (provider={settings.ai_provider}, model={settings.ai_model})")
+            print(f"Direct Gemini structured response and evidence: OK (model={settings.ai_model})")
     except Exception:
         # Never print provider exceptions or connection strings containing credentials.
         raise SystemExit("Preflight failed. Check service settings and permissions; no secrets logged.") from None

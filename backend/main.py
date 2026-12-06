@@ -60,7 +60,7 @@ def create_app(settings=None):
         settings = request.app.state.settings
         return {"supabaseUrl": settings.supabase_url, "supabaseAnonKey": settings.supabase_anon_key,
                 "configured": bool(settings.supabase_url and settings.supabase_anon_key),
-                "aiService": "NineRouter" if settings.ai_provider == "nine_router" else "Gemini"}
+                "aiService": "Gemini"}
 
     @app.get("/api/health")
     def health(request: Request):

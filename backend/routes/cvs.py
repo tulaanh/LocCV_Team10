@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from ..auth import current_user
 from ..database import get_db
+from ..embeddings import EmbeddingFailure, ensure_cv_embedding
 from ..files import store_text, store_upload
 from ..models import Application, CV, Company, Job
 from ..presenters import cv_data, paginate
@@ -17,20 +18,20 @@ def my_cvs(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100), 
 
 
 @router.post("", status_code=201)
-def upload_cv(request: Request, file: UploadFile = File(...), user=Depends(current_user), db=Depends(get_db)):
+async def upload_cv(request: Request, file: UploadFile = File(...), user=Depends(current_user), db=Depends(get_db)):
     cv = store_upload(file, user.id, request.app.state.storage)
-    return save_cv(cv, request, db)
+    return await save_cv(cv, request, db)
 
 
 @router.post("/text", status_code=201)
-def create_text_cv(payload: CVTextInput, request: Request, user=Depends(current_user), db=Depends(get_db)):
+async def create_text_cv(payload: CVTextInput, request: Request, user=Depends(current_user), db=Depends(get_db)):
     if user.role != "candidate":
         raise HTTPException(403, "Chỉ ứng viên có thể nhập CV bằng văn bản.")
     cv = store_text(payload.text, user.id, request.app.state.storage)
-    return save_cv(cv, request, db)
+    return await save_cv(cv, request, db)
 
 
-def save_cv(cv, request, db):
+async def save_cv(cv, request, db):
     db.add(cv)
     try:
         db.commit()
@@ -38,6 +39,11 @@ def save_cv(cv, request, db):
         db.rollback()
         request.app.state.storage.delete(cv.storage_path)
         raise
+    try:
+        await ensure_cv_embedding(db, cv, request.app.state.settings)
+        db.commit()
+    except EmbeddingFailure:
+        db.rollback()
     return cv_data(cv)
 
 

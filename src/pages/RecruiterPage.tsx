@@ -15,6 +15,7 @@ import type {
   AnalysisPage,
   Application,
   ApplicationStatus,
+  CandidateSearchPage,
   Company,
   Job,
   JobInput,
@@ -470,7 +471,10 @@ function RecruiterWorkspace({ job }: { job: Job }) {
   const [applications, setApplications] = useState<Page<Application> | null>(
       null,
     ),
-    [analyses, setAnalyses] = useState<AnalysisPage | null>(null);
+    [analyses, setAnalyses] = useState<AnalysisPage | null>(null),
+    [candidateSearch, setCandidateSearch] =
+      useState<CandidateSearchPage | null>(null);
+  const [searchThreshold, setSearchThreshold] = useState(0.25);
   const [page, setPage] = useState(1),
     [rankPage, setRankPage] = useState(1),
     [version, setVersion] = useState(0);
@@ -592,6 +596,47 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       setBusy(false);
     }
   }
+  async function searchCandidates() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await api<CandidateSearchPage>(
+        `/jobs/${job.id}/candidate-search?limit=20&threshold=${searchThreshold}`,
+      );
+      setCandidateSearch(response);
+      setMessage(`Tìm thấy ${response.total} CV phù hợp.`);
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importCandidate(cvId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api<Application>(
+        `/jobs/${job.id}/candidate-search/${cvId}/import`,
+        json("POST", {}),
+      );
+      setMessage("Đã thêm ứng viên vào tin tuyển dụng.");
+      setCandidateSearch((previous) =>
+        previous
+          ? {
+              ...previous,
+              items: previous.items.map((item) =>
+                item.cvId === cvId ? { ...item, imported: true } : item,
+              ),
+            }
+          : previous,
+      );
+      setVersion((value) => value + 1);
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function status(id: string, value: ApplicationStatus) {
     try {
       await api(`/applications/${id}/status`, json("PATCH", { status: value }));
@@ -681,6 +726,72 @@ function RecruiterWorkspace({ job }: { job: Job }) {
       )}
       <section className="panel">
         <div className="panel-heading">
+          <div>
+            <h2>Tìm ứng viên bằng embedding</h2>
+            <p className="muted">
+              Tìm các CV có nội dung gần nhất với yêu cầu tuyển dụng.
+            </p>
+          </div>
+          <div className="button-row">
+            <label>
+              Ngưỡng
+              <input
+                type="number"
+                min="-1"
+                max="1"
+                step="0.05"
+                value={searchThreshold}
+                disabled={busy}
+                onChange={(event) =>
+                  setSearchThreshold(Number(event.target.value))
+                }
+              />
+            </label>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => void searchCandidates()}
+            >
+              {busy ? "Đang tìm…" : "Tìm top 20 CV"}
+            </button>
+          </div>
+        </div>
+        {candidateSearch && (
+          <>
+            {candidateSearch.items.map((item) => (
+              <article className="applicant-row" key={item.cvId}>
+                <div className="panel-heading">
+                  <div>
+                    <h3>{item.candidateName}</h3>
+                    <p className="muted">
+                      {item.filename} · {dateLabel(item.createdAt)}
+                    </p>
+                  </div>
+                  <strong className="score">
+                    {Math.round(item.score * 100)}% tương đồng
+                  </strong>
+                </div>
+                <button
+                  className="text-button"
+                  disabled={busy || item.imported}
+                  onClick={() => void importCandidate(item.cvId)}
+                >
+                  {item.imported
+                    ? "Đã có trong tin tuyển dụng"
+                    : "Thêm vào tin tuyển dụng"}
+                </button>
+              </article>
+            ))}
+            {!candidateSearch.items.length && (
+              <p className="muted">
+                Không tìm thấy CV đạt ngưỡng tương đồng.
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
           <h2>Kết quả phân tích AI</h2>
           <div className="button-row">
             <button
@@ -721,6 +832,7 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                     <th>Hồ sơ</th>
                     <th>Trạng thái AI</th>
                     <th>Điểm /100</th>
+                    <th>Ngữ nghĩa</th>
                     <th>Chi tiết</th>
                   </tr>
                 </thead>
@@ -736,12 +848,24 @@ function RecruiterWorkspace({ job }: { job: Job }) {
                         <span className={`pill ${item.status}`}>
                           {analysisStatuses[item.status]}
                         </span>
+                        <small className="muted">
+                          {item.provider === "nine_router"
+                            ? "NineRouter"
+                            : "Gemini"}{" "}
+                          · {item.model}
+                          {item.configStale && " · cấu hình AI cũ"}
+                        </small>
                         {item.error && (
                           <small className="error-inline">{item.error}</small>
                         )}
                       </td>
                       <td className="score">
                         {item.score === null ? "—" : item.score}
+                      </td>
+                      <td>
+                        {item.semanticScore === null
+                          ? "—"
+                          : `${Math.round(item.semanticScore * 100)}%`}
                       </td>
                       <td>
                         <button

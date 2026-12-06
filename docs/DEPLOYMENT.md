@@ -6,7 +6,9 @@ Tạo project Supabase, lấy Project URL, public anon key và service-role key.
 
 Với PostgreSQL, lấy connection string trong Connect. Dùng Supavisor **session pooler** nếu máy/hosting chỉ có IPv4; đổi prefix thành `postgresql+psycopg://`. Mật khẩu có ký tự đặc biệt cần URL-encode. Giữ `sslmode=require`.
 
-Trong Auth → URL Configuration đặt Site URL là URL website và thêm `http://127.0.0.1:5173` vào redirect allowlist cho local. Mặc định xác nhận email theo cấu hình Supabase. Trong bản demo không có SMTP riêng, có thể tạo trước tài khoản thử và xác nhận email qua dashboard.
+Semantic matching dùng Gemini Embedding (`gemini-embedding-001`, 768 chiều) và Supabase pgvector. Đặt `EMBEDDING_API_KEY` bằng Gemini API key có quyền embedding; nếu bỏ trống, hệ thống dùng `GEMINI_API_KEY`. Embedding chỉ xếp ưu tiên, không loại bỏ CV; LLM vẫn chấm điểm và kiểm tra bằng chứng như trước.
+
+Trong Auth → URL Configuration đặt Site URL là URL website và thêm `http://127.0.0.1:5173` cùng `http://127.0.0.1:5173/?auth=reset` vào redirect allowlist cho local. Thêm URL website production tương ứng, gồm `/?auth=reset`, vào allowlist. Luồng “Quên mật khẩu?” gửi email Supabase Auth; liên kết quay lại trang đặt mật khẩu mới. Mặc định xác nhận email theo cấu hình Supabase. Trong bản demo không có SMTP riêng, có thể tạo trước tài khoản thử và xác nhận email qua dashboard.
 
 ## 2. Database và CV
 
@@ -21,40 +23,22 @@ Preflight chỉ tạo hoặc cập nhật bucket khi truyền `--setup-storage`,
 
 ## 3. Gemini
 
-### Dùng NineRouter thay cho Gemini trực tiếp
+### Gemini API trực tiếp
 
-Cấu hình hiện tại dùng NineRouter theo yêu cầu của chủ dự án:
+Phân tích CV và embedding gọi Gemini API trực tiếp; không có cấu hình hay fallback NineRouter. Tạo API key trong Google AI Studio, đặt `GEMINI_API_KEY` và chọn model Gemini có structured output, ví dụ:
 
 ```dotenv
-AI_PROVIDER=nine_router
-NINE_ROUTER_BASE_URL=https://nine-router-i15k.onrender.com/v1
-NINE_ROUTER_API_KEY=YOUR_SERVER_ONLY_KEY
-NINE_ROUTER_MODEL=HR-TECH
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash
 ```
 
-`HR-TECH` là alias được endpoint này trả về qua `/v1/models`, không phải model ID dùng trực tiếp với Google. Backend gọi `/v1/chat/completions`, yêu cầu JSON Schema và xác minh lại kết quả/bằng chứng bằng Pydantic. Nếu upstream báo rõ không hỗ trợ JSON Schema, dùng JSON object kèm schema trong prompt và vẫn kiểm tra đầy đủ ở server. Không có fallback sang điểm giả.
-
-Khóa NineRouter chỉ nằm trong `.env`/Render secrets, không được trả về `/api/config` hoặc đưa vào frontend. Model, provider và fingerprint endpoint nằm trong định danh task/cache để không dùng nhầm kết quả giữa hai dịch vụ. Tác vụ của cấu hình cũ không tự chạy qua provider mới; nhà tuyển dụng cần yêu cầu phân tích lại để tạo task phù hợp.
-
-`python -m backend.check_services --test-ai` và `python -m backend.evaluate` dùng provider đã chọn. Bước preflight đã xác minh một CV giả lập qua NineRouter; chưa thay thế việc đánh giá đủ 15 CV. Nội dung đồng ý gửi dữ liệu trên UI hiển thị provider hiện hành. Không suy đoán model phía sau alias hoặc cam kết chính sách dữ liệu của router.
-
-### Dùng Gemini trực tiếp
-
-Đặt `AI_PROVIDER=gemini`, sau đó cấu hình khóa/model Google như dưới đây. Các biến NineRouter không được dùng trong chế độ này.
-
-Tạo API key trong Google AI Studio, đặt `GEMINI_API_KEY`. `GEMINI_MODEL` mặc định `gemini-3.8-flash`; nếu tài khoản không có model/hạn mức, thay bằng model structured-output khả dụng rồi chạy preflight. Không tự bật thanh toán để giải quyết lỗi quota.
-
-```powershell
-python -m backend.check_services --test-ai
-```
-
-Lệnh này gọi Gemini thật một lần bằng dữ liệu giả lập. Quota của nhà cung cấp phải kiểm tra trong AI Studio. Ứng dụng mặc định giới hạn 20 lượt/ngày UTC, nghỉ ít nhất 12 giây giữa các tác vụ; retry cũng tính quota. Điều chỉnh cấu hình theo hạn mức thực tế.
+Đặt các biến trong `.env` hoặc Environment secrets. Chạy `python -m backend.check_services --test-ai` để gọi Gemini thật một lần bằng dữ liệu giả lập. Quota của nhà cung cấp phải kiểm tra trong AI Studio. Ứng dụng mặc định giới hạn 20 lượt/ngày UTC, nghỉ ít nhất 12 giây giữa các tác vụ; retry cũng tính quota. Điều chỉnh cấu hình theo hạn mức thực tế.
 
 ## 4. Triển khai Render
 
 1. Đưa repository lên GitHub/GitLab do bạn quản lý; không đẩy `.env`, `.venv`, file DB hoặc CV thật.
 2. Trong Render tạo Blueprint từ repository, dùng `render.yaml`; Docker build frontend và cài backend.
-3. Điền `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NINE_ROUTER_BASE_URL`, `NINE_ROUTER_API_KEY` bằng Environment secrets. Manifest hiện chọn `AI_PROVIDER=nine_router`, model `HR-TECH`; nếu chọn Gemini phải đổi provider và cung cấp biến Gemini tương ứng. Chọn free plan như manifest; không tự nâng gói.
+3. Điền `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` và `GEMINI_API_KEY` bằng Environment secrets. Chọn free plan như manifest; không tự nâng gói.
 4. Startup chạy migration rồi Uvicorn một worker. Không dùng `--reload`, không tăng replicas/workers.
 5. Cập nhật Supabase Site URL/redirect allowlist sang URL Render HTTPS.
 6. Chạy preflight bằng cấu hình cùng dự án từ local. Tạo tài khoản ứng viên và nhà tuyển dụng, cập nhật doanh nghiệp, đăng tin và thử hai luồng bằng CV giả lập.

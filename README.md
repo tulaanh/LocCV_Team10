@@ -1,6 +1,6 @@
 # LOCCV — Tuyển dụng và lọc CV bằng AI
 
-React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini hoặc NineRouter với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
+React/TypeScript + FastAPI, Supabase Auth/PostgreSQL/Storage, Gemini API trực tiếp với kết quả JSON được xác minh. Hai luồng: ứng viên ứng tuyển và nhà tuyển dụng nhận/nhập CV để phân tích, xếp hạng và xem bằng chứng.
 
 ## Chạy trên Windows
 
@@ -14,7 +14,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Điền các biến Supabase/AI trong `.env`. Hiện hỗ trợ Gemini trực tiếp hoặc NineRouter qua `AI_PROVIDER`. Xem [hướng dẫn dịch vụ và deploy](docs/DEPLOYMENT.md). Không có tài khoản demo hardcode; đăng ký qua Supabase Auth. Không có fallback AI giả khi thiếu key.
+Điền các biến Supabase và `GEMINI_API_KEY` trong `.env`. Phân tích CV và embedding đều gọi Gemini API trực tiếp; không hỗ trợ NineRouter. Xem [hướng dẫn dịch vụ và deploy](docs/DEPLOYMENT.md). Không có tài khoản demo hardcode; đăng ký qua Supabase Auth. Không có fallback AI giả khi thiếu key.
 
 ```powershell
 python -m alembic upgrade head
