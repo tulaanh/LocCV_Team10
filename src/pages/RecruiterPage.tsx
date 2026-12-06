@@ -617,7 +617,8 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
     [authorized, setAuthorized] = useState(false),
     [result, setResult] = useState<Analysis | null>(null);
   const [candidateSearch, setCandidateSearch] = useState<CandidateSearchPage | null>(null);
-  const [searchThreshold, setSearchThreshold] = useState(0);
+  const [searchThreshold, setSearchThreshold] = useState("0");
+  const candidateSearchId = useId();
   const [textCV, setTextCV] = useState(""),
     [candidateName, setCandidateName] = useState(""),
     [textAuthorized, setTextAuthorized] = useState(false);
@@ -768,7 +769,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
     setError("");
     setMessage("");
     try {
-      const params = new URLSearchParams({ limit: "20", threshold: String(searchThreshold) });
+      const params = new URLSearchParams({ limit: "20", threshold: String(Number(searchThreshold)) });
       const result = await api<CandidateSearchPage>(
         `/jobs/${encodeURIComponent(job.id)}/candidate-search?${params.toString()}`,
       );
@@ -949,40 +950,46 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
           {message}
         </p>
       )}
-      <section className="panel recruiter-analyses">
-        <div className="panel-heading">
-          <div>
-            <h2>Tìm ứng viên bằng embedding</h2>
+      <section className="panel candidate-search" aria-labelledby={`${candidateSearchId}-title`}>
+        <div className="candidate-search-header">
+          <div className="candidate-search-copy">
+            <h2 id={`${candidateSearchId}-title`}>Tìm CV tương đồng</h2>
             <p className="muted">
-              Tìm các CV có nội dung gần nhất với yêu cầu tuyển dụng.
+              Tìm tối đa 20 CV có nội dung sát với yêu cầu tuyển dụng.
             </p>
           </div>
-          <div className="button-row">
-            <label>
-              Ngưỡng
-              <input
-                type="number"
-                min="-1"
-                max="1"
-                step="0.05"
-                value={searchThreshold}
-                disabled={busy}
-                onChange={(event) =>
-                  setSearchThreshold(Number(event.target.value))
-                }
-              />
+          <form
+            className="candidate-search-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) void searchCandidates();
+            }}
+          >
+            <label htmlFor={`${candidateSearchId}-threshold`}>
+              Ngưỡng tương đồng
             </label>
-            <button
-              className="secondary"
+            <input
+              id={`${candidateSearchId}-threshold`}
+              type="number"
+              min="-1"
+              max="1"
+              step="any"
+              placeholder="0"
+              value={searchThreshold}
               disabled={busy}
-              onClick={() => void searchCandidates()}
-            >
-              {busy ? "Đang tìm…" : "Tìm top 20 CV"}
+              aria-describedby={`${candidateSearchId}-hint`}
+              onChange={(event) => setSearchThreshold(event.target.value)}
+            />
+            <button type="submit" className="secondary" disabled={busy}>
+              {busy ? "Đang tìm…" : "Tìm CV"}
             </button>
-          </div>
+            <small id={`${candidateSearchId}-hint`}>
+              Từ −1 đến 1. Ngưỡng cao hơn lọc chặt hơn.
+            </small>
+          </form>
         </div>
         {candidateSearch && (
-          <>
+          <div className="candidate-search-results">
             {candidateSearch.items.map((item) => (
               <article className="applicant-row" key={item.cvId}>
                 <div className="panel-heading">
@@ -1012,7 +1019,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
                 Không tìm thấy CV đạt ngưỡng tương đồng.
               </p>
             )}
-          </>
+          </div>
         )}
       </section>
       <section className="panel">

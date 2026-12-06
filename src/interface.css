@@ -524,6 +524,40 @@ html { scroll-padding-top: 90px; }
 .recruiter-intake { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .recruiter-intake > .stack-form { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--paper); }
 .recruiter-intake .check-row, .recruiter-intake .file-list { overflow-wrap: anywhere; }
+.candidate-search-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px 28px;
+}
+.candidate-search-copy { flex: 1 1 21rem; min-width: 0; }
+.candidate-search-copy h2 { margin: 0 0 6px; }
+.candidate-search-copy p { margin: 0; max-width: 52ch; }
+.candidate-search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 6px 10px;
+  flex: 1 1 17rem;
+  min-width: 0;
+  max-width: 20rem;
+}
+.candidate-search-form :is(label, small) { grid-column: 1 / -1; }
+.candidate-search-form label { color: var(--ink); font-weight: 600; font-size: 14px; }
+.candidate-search-form small { color: var(--muted); font-size: 12px; }
+.candidate-search-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+}
+.candidate-search-form :is(input, button) { min-height: 44px; }
+.candidate-search-results { margin-top: 18px; overflow-wrap: anywhere; }
+.candidate-search-results > .muted { margin: 0; }
 .recruiter-analyses .rank-search, .recruiter-analyses .section-loading { max-width: 100%; }
 .recruiter-applications .applicant-row { overflow-wrap: anywhere; }
 
