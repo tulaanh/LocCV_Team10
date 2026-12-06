@@ -774,7 +774,7 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
       );
       setCandidateSearch(result);
       if (result.embeddingFailures) {
-        setMessage(`${result.embeddingFailures} CV đã đồng ý không thể tạo embedding và đã bị bỏ qua. Kiểm tra cấu hình Gemini.`);
+        setMessage(`${result.embeddingFailures} CV đã đồng ý không thể tạo embedding và đã bị bỏ qua. Kiểm tra cấu hình Jina.`);
       }
     } catch (reason) {
       setError((reason as Error).message);

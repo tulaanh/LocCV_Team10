@@ -293,7 +293,7 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
     {candidate && !careerFocus && <CareerProfilePanel recommendationsEnabled={recommendationsEnabled} />}
     {candidate && <section className="panel">
       <h2>CV và quyền tìm kiếm</h2>
-      <p className="muted">Khi bật, nội dung CV được gửi đến Gemini để tạo embedding và CV có thể xuất hiện trong tìm kiếm nhà tuyển dụng. Khi được thêm vào tin tuyển dụng, CV được chia sẻ với nhà tuyển dụng đó; phân tích AI vẫn cần đồng ý riêng. Tắt quyền không thu hồi CV đã chia sẻ trong hồ sơ ứng tuyển.</p>
+      <p className="muted">Khi bật, nội dung CV được gửi đến Jina để tạo embedding và CV có thể xuất hiện trong tìm kiếm nhà tuyển dụng. Khi được thêm vào tin tuyển dụng, CV được chia sẻ với nhà tuyển dụng đó; phân tích AI vẫn cần đồng ý riêng. Tắt quyền không thu hồi CV đã chia sẻ trong hồ sơ ứng tuyển.</p>
       {cvs.length ? <ul>{cvs.map(cv => <li key={cv.id} className="panel-heading">
         <span>{cv.filename}</span>
         <label className="check-row"><input type="checkbox" checked={cv.discoverable} disabled={cvBusy === cv.id} onChange={() => void toggleCVDiscoverability(cv)} />

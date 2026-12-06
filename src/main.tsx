@@ -117,7 +117,7 @@ function App() {
           <h2>Hồ sơ nghề nghiệp và gợi ý</h2>
           <p>Hồ sơ nghề nghiệp chỉ hiển thị cho bạn. Khi bạn đồng ý tạo embedding, LOCCV gửi kỹ năng thuộc danh mục, ngành quan tâm và nhóm kinh nghiệm đã xác nhận đến Jina. Bạn có thể bỏ chọn và lưu để xóa vector khỏi LOCCV.</p>
           <h2>Tìm kiếm CV</h2>
-          <p>CV không được đưa vào tìm kiếm nhà tuyển dụng trừ khi bạn bật quyền tìm thấy. Khi bật, nội dung CV được gửi đến Gemini để tạo embedding. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV được chia sẻ với họ; việc phân tích AI vẫn yêu cầu đồng ý riêng. Tắt quyền tìm thấy sẽ không thu hồi CV đã chia sẻ qua hồ sơ ứng tuyển.</p>
+          <p>CV không được đưa vào tìm kiếm nhà tuyển dụng trừ khi bạn bật quyền tìm thấy. Khi bật, nội dung CV được gửi đến Jina để tạo embedding. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV được chia sẻ với họ; việc phân tích AI vẫn yêu cầu đồng ý riêng. Tắt quyền tìm thấy sẽ không thu hồi CV đã chia sẻ qua hồ sơ ứng tuyển.</p>
           <h2>Lưu trữ và quyền truy cập</h2>
           <p>
             CV được lưu trong kho riêng tư; chủ CV và nhà tuyển dụng nhận hồ sơ

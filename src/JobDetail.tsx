@@ -357,7 +357,7 @@ function ApplyForm({
           checked={discoverable}
           onChange={(event) => setDiscoverable(event.target.checked)}
         />
-        <span>Cho phép gửi nội dung CV đến Gemini để tạo embedding và cho phép nhà tuyển dụng tìm thấy CV này. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV sẽ được chia sẻ với họ; phân tích AI vẫn cần sự đồng ý riêng. Tắt quyền sau này không rút CV đã chia sẻ.</span>
+        <span>Cho phép gửi nội dung CV đến Jina để tạo embedding và cho phép nhà tuyển dụng tìm thấy CV này. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV sẽ được chia sẻ với họ; phân tích AI vẫn cần sự đồng ý riêng. Tắt quyền sau này không rút CV đã chia sẻ.</span>
       </label>
       <label className="check-row">
         <input

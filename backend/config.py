@@ -23,11 +23,11 @@ class Settings:
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     gemini_job_draft_model: str = os.getenv("GEMINI_JOB_DRAFT_MODEL", "").strip()
     embedding_api_key: str = field(
-        default=os.getenv("EMBEDDING_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", ""),
+        default=os.getenv("EMBEDDING_API_KEY", "").strip() or os.getenv("JINA_API_KEY", "").strip(),
         repr=False,
     )
-    embedding_model: str = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
-    embedding_dimensions: int = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", "jina-embeddings-v3")
+    embedding_dimensions: int = int(os.getenv("EMBEDDING_DIMENSIONS", "1024"))
     embedding_enabled: bool = os.getenv("EMBEDDING_ENABLED", "true").lower() == "true"
     ai_timeout: float = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
     ai_interval: float = float(os.getenv("AI_REQUEST_INTERVAL_SECONDS", "12"))
@@ -76,8 +76,8 @@ class Settings:
                 or not (1 <= self.ai_consensus_runs <= 5)
                 or self.ai_daily_limit < 1 or self.ai_interval < 0 or self.ai_timeout <= 0):
             raise RuntimeError("Invalid AI limits.")
-        if self.embedding_dimensions != 768:
-            raise RuntimeError("EMBEDDING_DIMENSIONS must be 768 for the pgvector migration.")
+        if self.embedding_dimensions != 1024:
+            raise RuntimeError("EMBEDDING_DIMENSIONS must be 1024 for the Jina pgvector migration.")
 
     @property
     def ai_provider(self):

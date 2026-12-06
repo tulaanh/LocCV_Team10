@@ -1,10 +1,20 @@
-"""Gemini embeddings stored in Supabase pgvector with a SQLite test fallback."""
-import math
+"""Jina embeddings stored in Supabase pgvector with a SQLite test fallback."""
 import json
+import math
+from unicodedata import normalize
 
+import httpx
 from sqlalchemy import select, text
 
-from .models import CVEmbedding, Job, JobEmbedding, CV
+from .criterion_embeddings import EMBEDDING_URL
+from .models import CV, CVEmbedding, Job, JobEmbedding
+
+JINA_TASK_TYPES = {
+    "RETRIEVAL_DOCUMENT": "retrieval.passage",
+    "retrieval.passage": "retrieval.passage",
+    "RETRIEVAL_QUERY": "retrieval.query",
+    "retrieval.query": "retrieval.query",
+}
 
 
 class EmbeddingFailure(Exception):
@@ -16,35 +26,55 @@ def job_text(job: Job) -> str:
     return "\n".join(part.strip() for part in parts if part and part.strip())
 
 
-async def embed_text(settings, text: str, task_type: str) -> list[float]:
+async def embed_text(settings, text: str, task_type: str, client: httpx.AsyncClient | None = None) -> list[float]:
     if not settings.embedding_enabled:
         raise EmbeddingFailure("Embedding đang bị tắt.")
-    if not settings.embedding_api_key:
-        raise EmbeddingFailure("Chưa cấu hình EMBEDDING_API_KEY hoặc GEMINI_API_KEY.")
-    from google import genai
-    from google.genai import types
+    api_key = settings.embedding_api_key or settings.jina_api_key
+    if not api_key:
+        raise EmbeddingFailure("Chưa cấu hình JINA_API_KEY hoặc EMBEDDING_API_KEY.")
+    jina_task = JINA_TASK_TYPES.get(task_type)
+    if not jina_task:
+        raise EmbeddingFailure(f"Loại tác vụ embedding không hợp lệ: {task_type}")
+    cleaned = " ".join(normalize("NFC", text).split())
+    if not cleaned:
+        raise EmbeddingFailure("Nội dung trống, không thể tạo embedding.")
 
-    client = genai.Client(api_key=settings.embedding_api_key)
-    try:
-        response = await client.aio.models.embed_content(
-            model=settings.embedding_model,
-            contents=text,
-            config=types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=settings.embedding_dimensions,
-            ),
+    async def _post(http_client: httpx.AsyncClient):
+        response = await http_client.post(
+            EMBEDDING_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": settings.embedding_model,
+                "task": jina_task,
+                "dimensions": settings.embedding_dimensions,
+                "normalized": True,
+                "input": [cleaned],
+            },
         )
-        values = getattr(response.embeddings[0], "values", None)
-        if not values or len(values) != settings.embedding_dimensions:
+        response.raise_for_status()
+        return response.json()
+
+    try:
+        if client is not None:
+            payload = await _post(client)
+        else:
+            async with httpx.AsyncClient(timeout=settings.ai_timeout) as http_client:
+                payload = await _post(http_client)
+        values = payload["data"][0]["embedding"]
+        if (
+            not isinstance(values, list)
+            or len(values) != settings.embedding_dimensions
+            or not all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) for value in values)
+        ):
             raise EmbeddingFailure("Embedding provider trả về vector không đúng kích thước.")
         return [float(value) for value in values]
     except EmbeddingFailure:
         raise
     except Exception as error:
-        raise EmbeddingFailure("Không tạo được embedding từ Gemini.") from error
-    finally:
-        await client.aio.aclose()
-        client.close()
+        raise EmbeddingFailure("Không tạo được embedding từ Jina.") from error
 
 
 async def ensure_embeddings(db, cv: CV, job: Job, settings):
