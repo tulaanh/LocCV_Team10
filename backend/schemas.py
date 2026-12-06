@@ -224,6 +224,11 @@ class ApplicationInput(Input):
 
 class CVTextInput(Input):
     text: str = Field(min_length=30, max_length=30000)
+    discoverable: bool = False
+
+
+class CVDiscoverabilityInput(Input):
+    discoverable: bool
 
 
 class RecruiterCVTextInput(CVTextInput):

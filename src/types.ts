@@ -167,7 +167,7 @@ export type Page<T> = {
   page: number;
   pageSize: number;
 };
-export type CV = { id: string; filename: string; createdAt: string };
+export type CV = { id: string; filename: string; createdAt: string; discoverable: boolean };
 export type AIResult = {
   extractedSkills: string[];
   requirementMatches: RequirementMatch[];
@@ -195,6 +195,7 @@ export type Analysis = {
   manualReview?: { message: string } | null;
   debugOutput?: string | null;
   model: string;
+  provider: "gemini" | "nine_router";
   promptVersion: string;
   updatedAt: string;
 };
@@ -219,4 +220,22 @@ export type AnalysisPage = Page<Analysis> & {
   counts: Record<Analysis["status"], number>;
   recommendationCounts: Record<ScreeningRecommendation, number>;
   revision: number;
+};
+
+export type CandidateSearchResult = {
+  cvId: string;
+  candidateName: string;
+  filename: string;
+  score: number;
+  createdAt: string;
+  imported: boolean;
+};
+
+export type CandidateSearchPage = {
+  items: CandidateSearchResult[];
+  total: number;
+  limit: number;
+  threshold: number;
+  embeddingFailures?: number;
+  model: string;
 };

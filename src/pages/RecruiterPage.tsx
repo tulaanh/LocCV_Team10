@@ -28,6 +28,7 @@ import type {
   AnalysisPage,
   Application,
   ApplicationStatus,
+  CandidateSearchPage,
   Company,
   Job,
   JobDraft,
@@ -615,6 +616,8 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
   const [files, setFiles] = useState<File[]>([]),
     [authorized, setAuthorized] = useState(false),
     [result, setResult] = useState<Analysis | null>(null);
+  const [candidateSearch, setCandidateSearch] = useState<CandidateSearchPage | null>(null);
+  const [searchThreshold, setSearchThreshold] = useState(0);
   const [textCV, setTextCV] = useState(""),
     [candidateName, setCandidateName] = useState(""),
     [textAuthorized, setTextAuthorized] = useState(false);
@@ -759,6 +762,44 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
     if (analysisFeedback?.applicationId !== applicationId) return null;
     if (analysisFeedback.state === "error") return <ErrorNotice message={analysisFeedback.message} />;
     return <p className="muted" role="status">{analysisFeedback.message}</p>;
+  }
+  async function searchCandidates() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const params = new URLSearchParams({ limit: "20", threshold: String(searchThreshold) });
+      const result = await api<CandidateSearchPage>(
+        `/jobs/${encodeURIComponent(job.id)}/candidate-search?${params.toString()}`,
+      );
+      setCandidateSearch(result);
+      if (result.embeddingFailures) {
+        setMessage(`${result.embeddingFailures} CV đã đồng ý không thể tạo embedding và đã bị bỏ qua. Kiểm tra cấu hình Gemini.`);
+      }
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importCandidate(cvId: string) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api(`/jobs/${encodeURIComponent(job.id)}/candidate-search/${encodeURIComponent(cvId)}/import`,
+        { method: "POST" });
+      setCandidateSearch(old => old ? {
+        ...old,
+        items: old.items.map(item => item.cvId === cvId ? { ...item, imported: true } : item),
+      } : old);
+      setMessage("Đã thêm CV. Phân tích AI chưa được bật vì ứng viên chưa đồng ý.");
+      setVersion(value => value + 1);
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function analyze(applicationId: string | null = null) {
     if (aiEnabled === false) {
@@ -909,6 +950,72 @@ function RecruiterWorkspace({ job, focusedApplicationId, cache }: { job: Job; fo
         </p>
       )}
       <section className="panel recruiter-analyses">
+        <div className="panel-heading">
+          <div>
+            <h2>Tìm ứng viên bằng embedding</h2>
+            <p className="muted">
+              Tìm các CV có nội dung gần nhất với yêu cầu tuyển dụng.
+            </p>
+          </div>
+          <div className="button-row">
+            <label>
+              Ngưỡng
+              <input
+                type="number"
+                min="-1"
+                max="1"
+                step="0.05"
+                value={searchThreshold}
+                disabled={busy}
+                onChange={(event) =>
+                  setSearchThreshold(Number(event.target.value))
+                }
+              />
+            </label>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => void searchCandidates()}
+            >
+              {busy ? "Đang tìm…" : "Tìm top 20 CV"}
+            </button>
+          </div>
+        </div>
+        {candidateSearch && (
+          <>
+            {candidateSearch.items.map((item) => (
+              <article className="applicant-row" key={item.cvId}>
+                <div className="panel-heading">
+                  <div>
+                    <h3>{item.candidateName}</h3>
+                    <p className="muted">
+                      {item.filename} · {dateLabel(item.createdAt)}
+                    </p>
+                  </div>
+                  <strong className="score">
+                    {Math.round(item.score * 100)}% tương đồng
+                  </strong>
+                </div>
+                <button
+                  className="text-button"
+                  disabled={busy || item.imported}
+                  onClick={() => void importCandidate(item.cvId)}
+                >
+                  {item.imported
+                    ? "Đã có trong tin tuyển dụng"
+                    : "Thêm vào tin tuyển dụng"}
+                </button>
+              </article>
+            ))}
+            {!candidateSearch.items.length && (
+              <p className="muted">
+                Không tìm thấy CV đạt ngưỡng tương đồng.
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      <section className="panel">
         <div className="panel-heading">
           <h2>Kết quả phân tích AI</h2>
           <div className="button-row">

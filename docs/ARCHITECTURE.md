@@ -1,6 +1,6 @@
 # Kiến trúc LOCCV
 
-Cập nhật ngày 06/12/2026 (migration `20261204_job_recommendations`, prompt `hr-screening-v2`, quy tắc `hr-screening-v1`).
+Cập nhật ngày 06/12/2026 (migration `20261206_candidate_embeddings`, prompt `hr-screening-v2`, quy tắc `hr-screening-v1`).
 
 ## Sơ đồ thành phần
 
@@ -14,13 +14,13 @@ flowchart LR
   API --> Files[Supabase Storage private - bucket cvs]
   Worker[Worker một process] --> DB
   Worker -->|văn bản CV + tiêu chí| Gemini[Gemini API - gemini-3.5-flash-lite]
-  API -->|tạo JD nháp| Gemini
+  API -->|JD nháp + embedding CV đã đồng ý| Gemini
   API -->|gợi ý kỹ năng| Jina[Jina Embeddings v3]
   Worker -->|vector việc làm & hồ sơ| Jina
   API -->|phục vụ dist| Browser
 ```
 
-## Dữ liệu (15 bảng nghiệp vụ)
+## Dữ liệu (17 bảng nghiệp vụ)
 
 ```mermaid
 erDiagram
@@ -28,9 +28,11 @@ erDiagram
   USERS ||--o| CAREER_PROFILES : maintains
   COMPANIES ||--o{ JOBS : publishes
   JOBS ||--o| JOB_RECOMMENDATION_VECTORS : indexed_by
+  JOBS ||--o{ JOB_EMBEDDINGS : semantic_search
   USERS ||--o{ RECOMMENDATION_DISMISSALS : hides
   JOBS ||--o{ RECOMMENDATION_DISMISSALS : dismissed_in
   USERS ||--o{ CVS : uploads
+  CVS ||--o| CV_EMBEDDINGS : opt_in_search
   USERS ||--o{ APPLICATIONS : submits
   JOBS ||--o{ APPLICATIONS : receives
   CVS ||--o{ APPLICATIONS : attached_to
@@ -46,6 +48,8 @@ erDiagram
 
 Bảng độc lập bổ sung: `ai_usage` (đếm lượt gọi AI chung theo ngày UTC) và `criterion_suggestion_indexes` (chỉ mục kỹ năng/tiêu chí và mẫu JD TopCV cho gợi ý đăng tin).
 
+`CV.discoverable` mặc định tắt. Khi ứng viên bật quyền tìm thấy, Gemini tạo embedding từ văn bản CV để recruiter tìm theo độ tương đồng. Tắt quyền sẽ xóa vector và chặn tìm kiếm mới; CV đã được thêm vào hồ sơ ứng tuyển vẫn được giữ và chỉ phân tích AI khi ứng viên đồng ý riêng.
+
 `Application.candidate_id` có thể null khi nhà tuyển dụng nhập CV, không tự tạo tài khoản ứng viên. Ứng viên được phép nộp nhiều lần/nhiều CV cho cùng một tin và rút hồ sơ (`DELETE /api/applications/{id}`). CV đã gắn với hồ sơ không bị xóa nhầm qua API xóa CV chưa sử dụng.
 
 Mỗi `Analysis` lưu snapshot tiêu chí bất biến (`criteria`, `criteriaSource`, `rubricConfirmed`, `screeningVersion`). Revision tăng khi nội dung dùng để đánh giá thay đổi. Bảng kết quả/CSV chỉ lấy revision, model và prompt version hiện hành (`hr-screening-v2`). Lịch sử vẫn giữ kết quả cũ kèm nhãn cần đánh giá lại.
@@ -56,7 +60,7 @@ Supabase Auth quản lý mật khẩu và refresh token (chế độ `LOCCV_LOCA
 
 Lần truy cập đầu tạo hồ sơ từ vai trò đăng ký `candidate`/`recruiter`. Sau đó vai trò cố định theo database, không thay bằng metadata phía trình duyệt. Không có vai trò admin trong API.
 
-Toàn bộ 15 bảng nghiệp vụ bật RLS trên PostgreSQL và thu hồi quyền từ `PUBLIC`, `anon`, `authenticated`. CV bucket `cvs` là private. Mọi signed URL đều đi qua kiểm tra chủ CV hoặc chủ tin nhận hồ sơ, hết hạn sau 60 giây. Không bật access log Uvicorn để tránh ghi URL nhạy cảm.
+Toàn bộ 17 bảng nghiệp vụ bật RLS trên PostgreSQL và thu hồi quyền từ `PUBLIC`, `anon`, `authenticated`. CV bucket `cvs` là private. Mọi signed URL đều đi qua kiểm tra chủ CV hoặc chủ tin nhận hồ sơ, hết hạn sau 60 giây. Không bật access log Uvicorn để tránh ghi URL nhạy cảm.
 
 ## Worker và AI
 

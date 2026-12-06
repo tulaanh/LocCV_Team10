@@ -8,7 +8,7 @@ import {
   dateLabel,
 } from "../lib/format";
 import { CompanyEditor } from "../components/CompanyEditor";
-import type { Application, Page, Company } from "../types";
+import type { Application, Page, Company, CV } from "../types";
 
 function ApplicationProgress({ item }: { item: Application }) {
   const steps = [
@@ -214,6 +214,8 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
   const [draft, setDraft] = useState({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
   const [company, setCompany] = useState<Company | null>(null), [companyLoaded, setCompanyLoaded] = useState(false), [editingCompany, setEditingCompany] = useState(false);
+  const [cvs, setCVs] = useState<CV[]>([]);
+  const [cvBusy, setCVBusy] = useState<string | null>(null);
   useEffect(() => {
     setDraft({ name: user?.name || "", phone: user?.phone || "", headline: user?.headline || "", location: user?.location || "", bio: user?.bio || "" });
   }, [user?.id]);
@@ -223,12 +225,35 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
     void api<Company | null>("/me/company", { signal: controller.signal }).then(value => { setCompany(value); setCompanyLoaded(true); }).catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
     return () => controller.abort();
   }, [user?.role, user?.id]);
+  useEffect(() => {
+    if (user?.role !== "candidate") return;
+    const controller = new AbortController();
+    void api<{ items: CV[] }>("/cvs", { signal: controller.signal })
+      .then(result => setCVs(result.items))
+      .catch(reason => { if (reason.name !== "AbortError") setError(reason.message); });
+    return () => controller.abort();
+  }, [user?.role, user?.id]);
   function field(key: keyof typeof draft, value: string) { setDraft(old => ({ ...old, [key]: value })); setMessage(""); }
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
     try { await api("/me", json("PATCH", draft)); await refresh(); setMessage("Đã cập nhật hồ sơ."); }
     catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
+  }
+  async function toggleCVDiscoverability(cv: CV) {
+    setCVBusy(cv.id);
+    setError("");
+    setMessage("");
+    try {
+      const updated = await api<CV>(`/cvs/${encodeURIComponent(cv.id)}/discoverability`,
+        json("PATCH", { discoverable: !cv.discoverable }));
+      setCVs(old => old.map(item => item.id === updated.id ? updated : item));
+      setMessage(updated.discoverable ? "Nhà tuyển dụng có thể tìm thấy CV này." : "Đã tắt khả năng tìm thấy CV.");
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setCVBusy(null);
+    }
   }
   return <main className="workspace container account-profile">
     <header className="profile-hero">
@@ -266,6 +291,16 @@ export function ProfilePage({ onCompanyChange, careerFocus = false }: { onCompan
       </form>
     </section>
     {candidate && !careerFocus && <CareerProfilePanel recommendationsEnabled={recommendationsEnabled} />}
+    {candidate && <section className="panel">
+      <h2>CV và quyền tìm kiếm</h2>
+      <p className="muted">Khi bật, nội dung CV được gửi đến Gemini để tạo embedding và CV có thể xuất hiện trong tìm kiếm nhà tuyển dụng. Khi được thêm vào tin tuyển dụng, CV được chia sẻ với nhà tuyển dụng đó; phân tích AI vẫn cần đồng ý riêng. Tắt quyền không thu hồi CV đã chia sẻ trong hồ sơ ứng tuyển.</p>
+      {cvs.length ? <ul>{cvs.map(cv => <li key={cv.id} className="panel-heading">
+        <span>{cv.filename}</span>
+        <label className="check-row"><input type="checkbox" checked={cv.discoverable} disabled={cvBusy === cv.id} onChange={() => void toggleCVDiscoverability(cv)} />
+          <span>{cv.discoverable ? "Cho phép tìm thấy" : "Không cho phép tìm thấy"}</span>
+        </label>
+      </li>)}</ul> : <p className="muted">CV sẽ xuất hiện ở đây sau khi bạn ứng tuyển một công việc.</p>}
+    </section>}
     {!candidate && <section className="panel"><div className="panel-heading"><h2>Doanh nghiệp của bạn</h2><button className="secondary" disabled={!companyLoaded} onClick={() => setEditingCompany(true)}>{company ? "Chỉnh sửa doanh nghiệp" : "Thiết lập doanh nghiệp"}</button></div>
       {!companyLoaded && !error && <Loading />}
       {companyLoaded && (company ? <><h3>{company.name}</h3><p className="company-description">{company.info || "Bổ sung giới thiệu để ứng viên hiểu về doanh nghiệp."}</p><dl className="company-facts">{company.industry && <div><dt>Lĩnh vực</dt><dd>{company.industry}</dd></div>}{company.size && <div><dt>Quy mô</dt><dd>{company.size} nhân sự</dd></div>}{company.location && <div><dt>Địa điểm</dt><dd>{company.location}</dd></div>}{company.website && <div><dt>Website</dt><dd><a href={company.website} target="_blank" rel="noopener noreferrer">Truy cập website ↗</a></dd></div>}</dl></> : <p className="muted">Tạo hồ sơ doanh nghiệp để bắt đầu đăng tin. CV ứng viên được quản lý theo từng tin trong không gian tuyển dụng.</p>)}

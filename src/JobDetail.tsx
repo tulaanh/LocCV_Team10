@@ -242,6 +242,7 @@ function ApplyForm({
   const [stage, setStage] = useState<"upload" | "submit" | null>(null);
   const [cover, setCover] = useState(""),
     [agreed, setAgreed] = useState(false),
+    [discoverable, setDiscoverable] = useState(false),
     [ai, setAI] = useState(false);
   const [busy, setBusy] = useState(false),
     [success, setSuccess] = useState(false),
@@ -275,10 +276,11 @@ function ApplyForm({
       if (!uploaded) {
         setStage("upload");
         if (cvMethod === "text") {
-          uploaded = await api<CV>("/cvs/text", json("POST", { text: cvText }));
+          uploaded = await api<CV>("/cvs/text", json("POST", { text: cvText, discoverable }));
         } else {
           const form = new FormData();
           form.append("file", file!);
+          form.append("discoverable", String(discoverable));
           uploaded = await api<CV>("/cvs", { method: "POST", body: form });
         }
       }
@@ -349,6 +351,14 @@ function ApplyForm({
       </label>
       <fieldset className="consent-fields">
       <legend>Chia sẻ dữ liệu</legend>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={discoverable}
+          onChange={(event) => setDiscoverable(event.target.checked)}
+        />
+        <span>Cho phép gửi nội dung CV đến Gemini để tạo embedding và cho phép nhà tuyển dụng tìm thấy CV này. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV sẽ được chia sẻ với họ; phân tích AI vẫn cần sự đồng ý riêng. Tắt quyền sau này không rút CV đã chia sẻ.</span>
+      </label>
       <label className="check-row">
         <input
           type="checkbox"

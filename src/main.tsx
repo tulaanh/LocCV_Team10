@@ -19,6 +19,7 @@ const HistoryPage = lazy(() => import("./pages/AccountPages").then(module => ({ 
 const ProfilePage = lazy(() => import("./pages/AccountPages").then(module => ({ default: module.ProfilePage })));
 const RecruiterPage = lazy(() => import("./pages/RecruiterPage").then(module => ({ default: module.RecruiterPage })));
 const AIGuidePage = lazy(() => import("./pages/AIGuidePage").then(module => ({ default: module.AIGuidePage })));
+const PasswordResetPage = lazy(() => import("./pages/PasswordResetPage").then(module => ({ default: module.PasswordResetPage })));
 
 function App() {
   const [hash, setHash] = useState(window.location.hash || "#/");
@@ -33,6 +34,7 @@ function App() {
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const path = hash.slice(1);
+  const passwordReset = new URLSearchParams(window.location.search).get("auth") === "reset";
   const focusedApplication = /^\/history\/([a-zA-Z0-9-]+)$/.exec(path)?.[1];
   const focusedRecruiter = /^\/recruiter\/([^/]+)\/([a-zA-Z0-9-]+)$/.exec(path);
   const protectedPage = !!focusedApplication || !!focusedRecruiter || [
@@ -44,7 +46,8 @@ function App() {
     "/recruiter",
   ].includes(path);
   let content;
-  if (protectedPage && loading) content = <Loading />;
+  if (passwordReset) content = <PasswordResetPage />;
+  else if (protectedPage && loading) content = <Loading />;
   else if (protectedPage && !user) content = <AuthPage register={false} />;
   else if (path === "/login" || path === "/register")
     content = <AuthPage key={path} register={path === "/register"} />;
@@ -103,16 +106,18 @@ function App() {
           <p>
             Phân tích AI là tùy chọn. Khi được cho phép, văn bản CV được gửi đến{" "}
             {aiService} để đối chiếu tiêu chí tuyển dụng và trích dẫn bằng chứng.{" "}
-            {aiService === "NineRouter" ? "NineRouter chuyển tiếp nội dung đến model được cấu hình. Nhà cung cấp trung gian và model có thể có chính sách lưu trữ dữ liệu riêng; hãy ưu tiên CV giả lập trong bản đồ án." : <>Gemini free tier có thể sử dụng nội dung để cải thiện dịch vụ.{" "}<a
+            Gemini free tier có thể sử dụng nội dung để cải thiện dịch vụ.{" "}<a
               href="https://ai.google.dev/gemini-api/docs/pricing"
               target="_blank"
               rel="noreferrer"
             >
               Chính sách Gemini
-            </a>.</>}
+            </a>.
           </p>
           <h2>Hồ sơ nghề nghiệp và gợi ý</h2>
           <p>Hồ sơ nghề nghiệp chỉ hiển thị cho bạn. Khi bạn đồng ý tạo embedding, LOCCV gửi kỹ năng thuộc danh mục, ngành quan tâm và nhóm kinh nghiệm đã xác nhận đến Jina. Bạn có thể bỏ chọn và lưu để xóa vector khỏi LOCCV.</p>
+          <h2>Tìm kiếm CV</h2>
+          <p>CV không được đưa vào tìm kiếm nhà tuyển dụng trừ khi bạn bật quyền tìm thấy. Khi bật, nội dung CV được gửi đến Gemini để tạo embedding. Nếu nhà tuyển dụng thêm CV vào tin tuyển dụng, CV được chia sẻ với họ; việc phân tích AI vẫn yêu cầu đồng ý riêng. Tắt quyền tìm thấy sẽ không thu hồi CV đã chia sẻ qua hồ sơ ứng tuyển.</p>
           <h2>Lưu trữ và quyền truy cập</h2>
           <p>
             CV được lưu trong kho riêng tư; chủ CV và nhà tuyển dụng nhận hồ sơ

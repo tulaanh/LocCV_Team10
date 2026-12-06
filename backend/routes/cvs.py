@@ -1,32 +1,41 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 
-from ..auth import current_user
+from ..auth import candidate, current_user
 from ..database import get_db
 from ..files import store_text, store_upload
-from ..models import Application, CV, Company, Job
+from ..models import Application, CV, CVEmbedding, Company, Job
 from ..presenters import cv_data
-from ..schemas import CVTextInput
+from ..schemas import CVDiscoverabilityInput, CVTextInput
 
 router = APIRouter(prefix="/api/cvs")
 
 
+@router.get("")
+def list_my_cvs(user=Depends(candidate), db=Depends(get_db)):
+    cvs = db.scalars(select(CV).where(CV.owner_id == user.id).order_by(CV.created_at.desc(), CV.id)).all()
+    return {"items": [cv_data(cv) for cv in cvs], "total": len(cvs)}
+
+
 @router.post("", status_code=201)
-def upload_cv(request: Request, file: UploadFile = File(...), user=Depends(current_user), db=Depends(get_db)):
+async def upload_cv(request: Request, file: UploadFile = File(...), discoverable: bool = Form(False),
+                    user=Depends(current_user), db=Depends(get_db)):
     cv = store_upload(file, user.id, request.app.state.storage)
-    return save_cv(cv, request, db)
+    cv.discoverable = discoverable
+    return await save_cv(cv, request, db)
 
 
 @router.post("/text", status_code=201)
-def create_text_cv(payload: CVTextInput, request: Request, user=Depends(current_user), db=Depends(get_db)):
+async def create_text_cv(payload: CVTextInput, request: Request, user=Depends(current_user), db=Depends(get_db)):
     if user.role != "candidate":
         raise HTTPException(403, "Chỉ ứng viên có thể nhập CV bằng văn bản.")
     cv = store_text(payload.text, user.id, request.app.state.storage)
-    return save_cv(cv, request, db)
+    cv.discoverable = payload.discoverable
+    return await save_cv(cv, request, db)
 
 
-def save_cv(cv, request, db):
+async def save_cv(cv, request, db):
     db.add(cv)
     try:
         db.commit()
@@ -34,6 +43,21 @@ def save_cv(cv, request, db):
         db.rollback()
         request.app.state.storage.delete(cv.storage_path)
         raise
+    return cv_data(cv)
+
+
+@router.patch("/{cv_id}/discoverability")
+def update_cv_discoverability(cv_id: str, body: CVDiscoverabilityInput,
+                              user=Depends(candidate), db=Depends(get_db)):
+    cv = db.get(CV, cv_id)
+    if not cv or cv.owner_id != user.id:
+        raise HTTPException(404, "Không tìm thấy CV.")
+    cv.discoverable = body.discoverable
+    if not body.discoverable:
+        embedding = db.scalar(select(CVEmbedding).where(CVEmbedding.cv_id == cv.id))
+        if embedding:
+            db.delete(embedding)
+    db.commit()
     return cv_data(cv)
 
 

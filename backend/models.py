@@ -1,10 +1,26 @@
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from .database import Base
+
+
+class EmbeddingVector(TypeDecorator):
+    impl = JSON
+    cache_ok = True
+
+    def __init__(self, dimensions=768):
+        self.dimensions = dimensions
+        super().__init__()
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            from pgvector.sqlalchemy import Vector
+            return dialect.type_descriptor(Vector(self.dimensions))
+        return dialect.type_descriptor(JSON())
 
 
 def uid():
@@ -105,6 +121,28 @@ class CriterionSuggestionIndex(Base):
     job_vectors: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
+class CVEmbedding(Base):
+    __tablename__ = "cv_embeddings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    cv_id: Mapped[str] = mapped_column(ForeignKey("cvs.id", ondelete="CASCADE"), unique=True, index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    dimensions: Mapped[int] = mapped_column(Integer)
+    embedding: Mapped[list] = mapped_column(EmbeddingVector())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class JobEmbedding(Base):
+    __tablename__ = "job_embeddings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String(120))
+    dimensions: Mapped[int] = mapped_column(Integer)
+    embedding: Mapped[list] = mapped_column(EmbeddingVector())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("job_id", "revision", "model", name="uq_job_embedding_revision_model"),)
+
+
 class CV(Base):
     __tablename__ = "cvs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -113,6 +151,7 @@ class CV(Base):
     storage_path: Mapped[str | None] = mapped_column(String(500), unique=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     text: Mapped[str] = mapped_column(Text)
+    discoverable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

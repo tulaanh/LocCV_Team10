@@ -6,17 +6,18 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import select, func, case, update, delete
+from sqlalchemy import select, func, case, update, delete, text
 from sqlalchemy.exc import IntegrityError
 
 from ..ai import PROMPT_VERSION, cache_key, job_snapshot
 from ..job_availability import expired
 from ..auth import candidate, recruiter
 from ..database import get_db
+from ..embeddings import EmbeddingFailure, cosine_similarity, ensure_cv_embedding, ensure_job_embedding, vector_from
 from ..files import make_text_cv, store_upload
 from ..notifications import notify_recruiter
-from ..models import AIUsage, Analysis, AnalysisReview, Application, CV, RecruiterNotification, StatusNotification, now
-from ..presenters import analysis_data, application_data, paginate, paginate_applications
+from ..models import AIUsage, Analysis, AnalysisReview, Application, CV, CVEmbedding, JobEmbedding, RecruiterNotification, StatusNotification, User, now
+from ..presenters import analysis_data, application_data, paginate, paginate_applications, timestamp
 from ..rubric import RECOMMENDATION_LABELS, RECOMMENDATIONS, evaluate_screening
 from ..schemas import AnalysisInput, ApplicationInput, RecruiterCVTextInput, StatusInput
 from .jobs import owned_job, require_job
@@ -214,9 +215,135 @@ def start_analyses(job_id: str, body: AnalysisInput, request: Request, user=Depe
     return {"items": [analysis_data(task, job.revision) for task in tasks], "skipped": len(applications) - len(tasks)}
 
 
+@router.get("/jobs/{job_id}/candidate-search")
+async def search_candidates(job_id: str, limit: int = Query(20, ge=1, le=100),
+                            threshold: float = Query(0.0, ge=-1.0, le=1.0),
+                            request: Request = None, user=Depends(recruiter), db=Depends(get_db)):
+    job = owned_job(db, job_id, user)
+    settings = request.app.state.settings
+    candidates = db.scalars(
+        select(CV).join(User, CV.owner_id == User.id).where(
+            User.role == "candidate", CV.discoverable.is_(True)
+        )
+    ).all()
+    if not candidates:
+        return {"items": [], "total": 0, "limit": limit, "threshold": threshold,
+                "embeddingFailures": 0, "model": settings.embedding_model}
+    embedding_failures = 0
+    try:
+        job_embedding = await ensure_job_embedding(db, job, settings)
+        for cv in candidates:
+            try:
+                await ensure_cv_embedding(db, cv, settings)
+            except EmbeddingFailure as error:
+                embedding_failures += 1
+                logger.warning("candidate_embedding_failed cv_id=%s reason=%s", cv.id, error)
+                continue
+        db.commit()
+    except EmbeddingFailure as error:
+        db.rollback()
+        raise HTTPException(503, f"Không thể tìm kiếm bằng embedding: {error}") from None
+
+    def result_item(cv_id, cv_name, filename, score, created_at):
+        imported = db.scalar(select(Application.id).where(
+            Application.job_id == job.id,
+            Application.cv_id == cv_id,
+        ))
+        return {
+            "cvId": cv_id,
+            "candidateName": cv_name or "Ứng viên",
+            "filename": filename,
+            "score": round(score, 6),
+            "createdAt": timestamp(created_at),
+            "imported": imported is not None,
+        }
+
+    if db.get_bind().dialect.name == "postgresql":
+        rows = db.execute(text(
+            "SELECT cv.cv_id, COALESCE(NULLIF(u.name, ''), u.email) AS candidate_name, "
+            "       c.filename, c.created_at, 1 - (cv.embedding <=> job.embedding) AS score "
+            "FROM cv_embeddings AS cv "
+            "JOIN job_embeddings AS job ON job.model = cv.model "
+            "JOIN cvs AS c ON c.id = cv.cv_id "
+            "JOIN users AS u ON u.id = c.owner_id "
+            "WHERE job.job_id = :job_id AND job.revision = :revision "
+            "  AND job.model = :model AND u.role = 'candidate' AND c.discoverable = true "
+            "  AND 1 - (cv.embedding <=> job.embedding) >= :threshold "
+            "ORDER BY cv.embedding <=> job.embedding ASC "
+            "LIMIT :limit"
+        ), {
+            "job_id": job.id,
+            "revision": job.revision,
+            "model": settings.embedding_model,
+            "threshold": threshold,
+            "limit": limit,
+        }).all()
+        items = [result_item(row.cv_id, row.candidate_name, row.filename, float(row.score), row.created_at) for row in rows]
+    else:
+        ranked = []
+        embeddings = db.scalars(
+            select(CVEmbedding).join(CV, CVEmbedding.cv_id == CV.id).join(User, CV.owner_id == User.id)
+            .where(CVEmbedding.model == settings.embedding_model,
+                   CVEmbedding.dimensions == settings.embedding_dimensions,
+                   User.role == "candidate", CV.discoverable.is_(True))
+        ).all()
+        job_vector = vector_from(job_embedding.embedding)
+        for cv_embedding in embeddings:
+            cv = db.get(CV, cv_embedding.cv_id)
+            owner = db.get(User, cv.owner_id)
+            score = cosine_similarity(vector_from(cv_embedding.embedding), job_vector)
+            if score >= threshold:
+                ranked.append((score, cv, owner))
+        ranked.sort(key=lambda row: row[0], reverse=True)
+        items = [
+            result_item(cv.id, owner.name or owner.email, cv.filename, score, cv.created_at)
+            for score, cv, owner in ranked[:limit]
+        ]
+    return {"items": items, "total": len(items), "limit": limit, "threshold": threshold,
+            "embeddingFailures": embedding_failures,
+            "model": settings.embedding_model}
+
+
+@router.post("/jobs/{job_id}/candidate-search/{cv_id}/import", status_code=201)
+def import_search_candidate(job_id: str, cv_id: str, request: Request, user=Depends(recruiter),
+                            db=Depends(get_db)):
+    job = owned_job(db, job_id, user)
+    if not job.is_open or expired(job):
+        raise HTTPException(409, "Tin tuyển dụng đã đóng hoặc hết hạn; không thể thêm ứng viên.")
+    cv = db.get(CV, cv_id)
+    if not cv or not cv.discoverable:
+        raise HTTPException(404, "Không tìm thấy CV.")
+    owner = db.get(User, cv.owner_id)
+    if not owner or owner.role != "candidate":
+        raise HTTPException(404, "Không tìm thấy ứng viên.")
+    existing = db.scalar(select(Application).where(
+        Application.job_id == job.id,
+        ((Application.cv_id == cv.id) | (Application.candidate_id == owner.id)),
+    ))
+    if existing:
+        raise HTTPException(409, "Ứng viên này đã có trong tin tuyển dụng.")
+    application = Application(
+        job_id=job.id,
+        candidate_id=owner.id,
+        cv_id=cv.id,
+        source="website",
+        candidate_name=owner.name or owner.email,
+        ai_consent=False,
+    )
+    db.add(application)
+    try:
+        db.flush()
+        enqueue(db, application, job, request.app.state.settings)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Ứng viên này đã có trong tin tuyển dụng.") from None
+    return application_data(application, db)
+
+
 def ranked_tasks(db, job, settings):
     rows = db.scalars(select(Analysis).where(Analysis.job_id == job.id, Analysis.revision == job.revision,
-                                           Analysis.model == settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION)).all()
+                                           Analysis.prompt_version == PROMPT_VERSION)).all()
     rows.sort(key=lambda row: (row.status != "completed", -(row.score or 0), row.created_at))
     return rows
 
@@ -237,8 +364,9 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
                  bucket: Literal["all", "interview", "clarify", "hold", "processing"] = "all",
                  q: str = Query("", max_length=100), user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
+    current_model = request.app.state.settings.analysis_model
     filters = [Analysis.job_id == job.id, Analysis.revision == job.revision,
-               Analysis.model == request.app.state.settings.analysis_model, Analysis.prompt_version == PROMPT_VERSION]
+               Analysis.prompt_version == PROMPT_VERSION]
     grouped = dict(db.execute(select(Analysis.status, func.count()).where(*filters).group_by(Analysis.status)).all())
     counts = {status: grouped.get(status, 0) for status in ("pending", "running", "completed", "failed")}
     rec_grouped = dict(db.execute(select(Analysis.recommendation, func.count()).where(*filters, Analysis.status == "completed").group_by(Analysis.recommendation)).all())
@@ -260,7 +388,7 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
         matched = [row for row in rows if _analysis_matches_query(row[0], row[1], keyword)]
         filtered_total = len(matched)
         items = [
-            analysis_data(task, job.revision, candidate_name, include_debug=True,
+            analysis_data(task, job.revision, candidate_name, include_debug=True, current_model=current_model,
                           application_status=app_status, cv_id=cv_id)
             for task, candidate_name, app_status, cv_id in matched[start:start + pageSize]
         ]
@@ -280,7 +408,7 @@ def get_analyses(job_id: str, request: Request, page: int = Query(1, ge=1), page
             analysis_data(
                 task, job.revision,
                 app_rows[task.application_id].candidate_name if task.application_id in app_rows else None,
-                include_debug=True,
+                include_debug=True, current_model=current_model,
                 application_status=app_rows[task.application_id].status if task.application_id in app_rows else None,
                 cv_id=app_rows[task.application_id].cv_id if task.application_id in app_rows else None,
             )

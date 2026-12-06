@@ -57,7 +57,8 @@ def job_data(job, db, company=None):
 
 
 def cv_data(cv):
-    return {"id": cv.id, "filename": cv.filename, "createdAt": timestamp(cv.created_at)}
+    return {"id": cv.id, "filename": cv.filename, "createdAt": timestamp(cv.created_at),
+            "discoverable": cv.discoverable}
 
 
 def analysis_data(analysis, revision, candidate_name=None, include_debug=False, current_model=None,
@@ -81,6 +82,7 @@ def analysis_data(analysis, revision, candidate_name=None, include_debug=False, 
         **({"cvId": cv_id} if cv_id is not None else {}),
         "revision": analysis.revision, "stale": (analysis.revision != revision or analysis.prompt_version != PROMPT_VERSION
                                                  or (current_model is not None and analysis.model != current_model)),
+        "configStale": current_model is not None and analysis.model != current_model,
         "recommendation": None if manual_review else recommendation,
         "screeningSummary": screening_summary,
         "result": None if manual_review else analysis.result, "error": analysis.error,
@@ -143,7 +145,9 @@ def paginate_applications(db, statement, settings, page=1, page_size=20):
             return []
         ids = [row.id for row in rows]
         jobs = {row.id: row for row in db.scalars(select(Job).options(load_only(Job.id, Job.title, Job.revision)).where(Job.id.in_({item.job_id for item in rows}))).all()}
-        cvs = {row.id: row for row in db.scalars(select(CV).options(load_only(CV.id, CV.filename, CV.created_at)).where(CV.id.in_({item.cv_id for item in rows}))).all()}
+        cvs = {row.id: row for row in db.scalars(select(CV).options(
+            load_only(CV.id, CV.filename, CV.created_at, CV.discoverable)
+        ).where(CV.id.in_({item.cv_id for item in rows}))).all()}
         latest = select(Analysis.id, func.row_number().over(partition_by=Analysis.application_id, order_by=(Analysis.created_at.desc(), Analysis.id.desc())).label("position")).where(Analysis.application_id.in_(ids)).subquery()
         analyses = {row.application_id: row for row in db.scalars(select(Analysis).options(defer(Analysis.debug_output)).join(latest, Analysis.id == latest.c.id).where(latest.c.position == 1)).all()}
         related = {"jobs": jobs, "cvs": cvs, "analyses": analyses}
