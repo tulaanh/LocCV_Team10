@@ -25,23 +25,24 @@ title_border = OxmlElement('w:pBdr')
 for edge in ('top', 'left', 'bottom', 'right', 'between'):
     element = OxmlElement('w:' + edge); element.set(qn('w:val'), 'nil'); title_border.append(element)
 title_style_pr.append(title_border)
-title = doc.add_paragraph('BÁO CÁO SỬ DỤNG CÔNG CỤ AI', style='Title')
+title = doc.add_paragraph('SẢN PHẨM 3 — NHẬT KÝ SỬ DỤNG AI (AI USAGE LOG)', style='Title')
 title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-p = doc.add_paragraph('Đề tài: Hệ thống hỗ trợ tuyển dụng và đối chiếu CV với JD')
+p = doc.add_paragraph('Học phần: Trí tuệ nhân tạo (Application Track) — Đề tài: LOCCV (Hệ thống tuyển dụng và sàng lọc CV bằng AI)')
 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-doc.add_paragraph('Nhóm: ............................    Thành viên thực hiện: ................................................')
-doc.add_paragraph('Báo cáo ghi nhận cuộc trao đổi về thiết kế và đánh giá tính năng AI trong hệ thống LOCCV, từ câu hỏi về semantic matching đến trước câu hỏi ở mốc 21:56 ngày 12/11/2026.')
+doc.add_paragraph('Nhóm: 10    Thành viên thực hiện: ................................................    Lớp: ........................')
+doc.add_paragraph('Báo cáo ghi nhận trung thực cuộc trao đổi thực tế về thiết kế và đánh giá tính năng AI trong hệ thống LOCCV (mốc 12/11/2026), tuân thủ đủ 11 trường thông tin theo Mục II.2 Đề bài tập lớn. Nhóm có thể bổ sung thêm các bảng AI-002, AI-003... từ lịch sử hội thoại thật của các phiên tiếp theo (tuyệt đối không tạo nhật ký giả).')
 rows = [
- ('Mã tương tác', 'LOCCV-GPT-001 (mã đề xuất; điều chỉnh theo quy ước của nhóm)'),
- ('Thời gian', 'Ngày 12/11/2026, bắt đầu khoảng 21:05 và kết thúc trước 21:56, theo ảnh hội thoại.'),
+ ('Mã tương tác', 'AI-001 (LOCCV-GPT-001)'),
+ ('Thời gian', 'Ngày 12/11/2026, bắt đầu khoảng 21:05 và kết thúc trước 21:56 (theo lịch sử hội thoại gốc).'),
  ('Công cụ AI', 'Codex – GPT'),
  ('Mục đích', 'Xem xét phương pháp dùng AI qua API để đối chiếu CV với JD; làm rõ rubric, cách kiểm tra kết quả và định hướng sử dụng embedding.'),
- ('Trình tự hội thoại', '1. Hỏi ý kiến về phương pháp gửi CV và JD tới model AI qua API để đối chiếu và đánh giá.\n2. Hỏi có nên làm rõ rubric, xây dựng bộ đánh giá có nhãn và kiểm tra độ chính xác trước không.\n3. Hỏi các bước cần thực hiện và yêu cầu triển khai.\n4. Yêu cầu một JD mẫu để thử nghiệm hệ thống.\n5. Hỏi cách kiểm tra đã hoàn hảo chưa và khi nào nên bổ sung embedding.'),
- ('Phản hồi đầy đủ', 'Xem Phụ lục: bản chép đầy đủ sáu lượt hỏi và phản hồi cuối cùng của AI trong phạm vi đã chọn, ngay sau bảng này.'),
- ('Nội dung được sử dụng', 'Định hướng đối chiếu từng yêu cầu theo rubric, kèm bằng chứng; backend tính điểm theo trọng số. Chuẩn bị dữ liệu giả lập, công cụ hỗ trợ đánh giá và JD Frontend React mẫu. Đề xuất đo kết quả hiện tại trước khi thử embedding.'),
- ('Nội dung chỉnh sửa hoặc loại bỏ', 'Điều chỉnh từ đánh giá tổng quát sang từng tiêu chí với quy tắc tính điểm rõ ràng. Embedding được giữ là hướng phát triển sau. Không đưa câu hỏi “bộ nhãn là gì” và câu trả lời tương ứng vào phạm vi báo cáo.'),
- ('Cách kiểm chứng', 'Kiểm tra mã nguồn và chạy kiểm thử đối với rubric, tính điểm và giao diện. Dịch vụ AI trong kiểm thử được giả lập; kết quả kiểm thử phần mềm không chứng minh độ chính xác của model AI thật.'),
- ('Kết quả áp dụng', 'Bổ sung rubric theo yêu cầu JD, kiểm tra cấu trúc và bằng chứng, tính điểm có trọng số và chuẩn bị dữ liệu giả lập để đánh giá. Tại thời điểm ghi nhận, bộ nhãn độc lập chưa hoàn thành và chưa có đánh giá AI thật đủ mẫu cho rubric mới.'),
+ ('Prompt đầy đủ', 'Hội thoại nhiều lượt (6 lượt, nguyên văn ở Phụ lục bên dưới):\n1. Hỏi ý kiến về phương pháp gửi CV và JD tới model AI qua API để đối chiếu và đánh giá.\n2. Hỏi có nên làm rõ rubric, xây dựng bộ đánh giá có nhãn và kiểm tra độ chính xác trước không.\n3. Hỏi các bước cần thực hiện và yêu cầu triển khai.\n4. Yêu cầu một JD mẫu để thử nghiệm hệ thống.\n5. Hỏi cách kiểm tra đã hoàn hảo chưa và khi nào nên bổ sung embedding.'),
+ ('Phản hồi đầy đủ', 'Xem Phụ lục: bản chép đầy đủ nguyên văn các lượt hỏi và phản hồi của AI ngay sau bảng này.'),
+ ('Nhận xét, đánh giá', 'Phản hồi phân tích có cơ sở kỹ thuật: chỉ đúng điểm yếu của việc chấm điểm tổng hộp đen từ LLM, đề xuất tách tiêu chí rõ ràng kèm trích dẫn nguyên văn và cảnh báo không dùng kiểm thử giả lập để kết luận độ chính xác model. Tuy nhiên một số khuyến nghị cần điều chỉnh lại cho gọn phạm vi đồ án và kiểm chứng thực tế bằng test.'),
+ ('Nội dung được sử dụng', 'Định hướng đối chiếu từng yêu cầu theo rubric kèm bằng chứng nguyên văn; tách logic tổng hợp về backend; chuẩn bị bộ dữ liệu giả lập, công cụ hỗ trợ chấm nhãn độc lập (backend.benchmark) và JD Frontend React mẫu; đo baseline trước khi thử embedding.'),
+ ('Nội dung chỉnh sửa hoặc loại bỏ', 'Điều chỉnh từ chấm điểm tổng quát sang đối chiếu theo từng tiêu chí với quy tắc rõ ràng (sau đó tiếp tục tinh gọn ở phiên bản hiện hành sang phân loại tất định Bắt buộc/Ưu tiên thay vì chia trọng số %). Embedding được giữ lại để triển khai có kiểm soát sau (dùng Jina v3 cho gợi ý kỹ năng và việc làm). Loại bỏ phần giải thích khái niệm chung ngoài phạm vi quyết định thiết kế.'),
+ ('Cách kiểm chứng', 'Đọc trực tiếp mã nguồn và chạy bộ kiểm thử tự động cho rubric, kiểm tra trích dẫn, tính điểm/phân loại và giao diện. Lưu ý rõ dịch vụ AI trong kiểm thử phần mềm được giả lập nên không thay thế đánh giá trên model AI thật có nhãn độc lập.'),
+ ('Kết quả áp dụng', 'Hoàn thiện cấu trúc rubric theo yêu cầu JD, tầng kiểm định schema & trích dẫn nguyên văn và bộ công cụ benchmark/chấm nhãn độc lập. Tại thời điểm ghi nhận 12/11, bộ nhãn độc lập chưa hoàn thành và chưa có đánh giá AI thật đủ mẫu; ở các đợt cập nhật sau đến 06/12/2026, hệ thống đã nâng cấp lên Gemini API (hr-screening-v2) và chuẩn bị bộ artifacts/benchmark-v2.'),
 ]
 table = doc.add_table(rows=1, cols=2)
 table.style = 'Table Grid'
@@ -79,3 +80,5 @@ for index, entry in enumerate(json.loads(Path('artifacts/ai_usage_transcript.jso
     for block in response.split('\n\n'):
         if block.strip(): doc.add_paragraph(block.strip())
 doc.save('output/Bao_cao_AI_Usage_Log_LOCCV.docx')
+doc.save('output/San_pham_3_Nhat_ky_su_dung_AI_LOCCV.docx')
+print('Saved AI Usage Log DOCX files.')

@@ -1,5 +1,5 @@
 """Add Gemini embeddings backed by Supabase pgvector."""
-from alembic import op
+from alembic import context, op
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 
@@ -38,14 +38,25 @@ def upgrade():
         sa.UniqueConstraint("job_id", "revision", "model", name="uq_job_embedding_revision_model"),
     )
     op.create_index("ix_job_embeddings_job_id", "job_embeddings", ["job_id"])
-    op.add_column("analyses", sa.Column("semantic_score", sa.Float(), nullable=True))
+    if context.is_offline_mode():
+        op.add_column("analyses", sa.Column("semantic_score", sa.Float(), nullable=True))
+    else:
+        columns = {col["name"] for col in sa.inspect(bind).get_columns("analyses")}
+        if "semantic_score" not in columns:
+            op.add_column("analyses", sa.Column("semantic_score", sa.Float(), nullable=True))
     if bind.dialect.name == "postgresql":
         op.execute("CREATE INDEX ix_cv_embeddings_vector ON cv_embeddings USING hnsw (embedding vector_cosine_ops)")
         op.execute("CREATE INDEX ix_job_embeddings_vector ON job_embeddings USING hnsw (embedding vector_cosine_ops)")
 
 
 def downgrade():
-    op.drop_column("analyses", "semantic_score")
+    bind = op.get_bind()
+    if context.is_offline_mode():
+        op.drop_column("analyses", "semantic_score")
+    else:
+        columns = {col["name"] for col in sa.inspect(bind).get_columns("analyses")}
+        if "semantic_score" in columns:
+            op.drop_column("analyses", "semantic_score")
     op.drop_index("ix_job_embeddings_job_id", table_name="job_embeddings")
     op.drop_table("job_embeddings")
     op.drop_index("ix_cv_embeddings_cv_id", table_name="cv_embeddings")
