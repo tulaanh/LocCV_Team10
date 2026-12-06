@@ -344,7 +344,9 @@ def import_search_candidate(job_id: str, cv_id: str, request: Request, user=Depe
 def ranked_tasks(db, job, settings):
     rows = db.scalars(select(Analysis).where(Analysis.job_id == job.id, Analysis.revision == job.revision,
                                            Analysis.prompt_version == PROMPT_VERSION)).all()
-    rows.sort(key=lambda row: (row.status != "completed", -(row.score or 0), row.created_at))
+    rows.sort(key=lambda row: (
+        row.status != "completed", -(row.score or 0), -(row.semantic_score or -1), row.created_at
+    ))
     return rows
 
 
