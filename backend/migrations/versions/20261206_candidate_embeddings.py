@@ -3,7 +3,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261206_candidate_embeddings"
-down_revision = "20261205_merge_embedding_branches"
+down_revision = "20261205_merge_embeddings"
 branch_labels = None
 depends_on = None
 
