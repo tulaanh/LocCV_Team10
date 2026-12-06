@@ -72,6 +72,58 @@ def refresh_vectors(sessions, embedder):
     return len(inputs)
 
 
+def embed_job_now(sessions, embedder, job_id: str) -> str:
+    """Immediately embed a single newly created or updated Job into job_recommendation_vectors.
+
+    Never raises so background tasks cannot break job posting when Jina is unconfigured or unavailable.
+    """
+    if embedder is None:
+        return "skipped"
+    if hasattr(embedder, "_api_key") and not getattr(embedder, "_api_key"):
+        return "skipped"
+    with sessions() as db:
+        job = db.get(Job, job_id)
+        if job is None or not accepts_applications(job):
+            return "skipped"
+        value = job_embedding_text(job)
+        if not value:
+            return "skipped"
+        fingerprint = content_hash(value)
+        source_key = job.recommendation_key
+        existing = db.get(JobRecommendationVector, job_id)
+        if (
+            existing is not None
+            and existing.version == MODEL
+            and existing.source_key == source_key
+            and existing.content_hash == fingerprint
+        ):
+            return "cached"
+    try:
+        vectors = embedder.embed([value], query=False)
+        if len(vectors) != 1:
+            raise ValueError("Expected a single embedding vector for job")
+        vector_bytes = vectors[0].astype("<f4").tobytes()
+    except Exception as error:
+        logger.warning("job_embedding_immediate_failed job_id=%s type=%s", job_id, type(error).__name__)
+        return "failed"
+    with sessions.begin() as db:
+        current = db.scalar(select(Job).where(Job.id == job_id).with_for_update())
+        if current is None or current.recommendation_key != source_key or not accepts_applications(current):
+            return "stale"
+        fields = dict(
+            version=MODEL,
+            source_key=source_key,
+            content_hash=fingerprint,
+            embedding=vector_bytes,
+        )
+        db.execute(
+            conflict_insert(db, JobRecommendationVector)
+            .values(job_id=job_id, **fields)
+            .on_conflict_do_update(index_elements=["job_id"], set_=fields)
+        )
+    return "ready"
+
+
 async def refresh_loop(sessions, embedder):
     delay = 30
     while True:

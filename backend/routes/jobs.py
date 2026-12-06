@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import load_only
@@ -10,8 +10,9 @@ from ..auth import recruiter
 from ..criteria import CriteriaUnavailable, find_job_requirement_examples, retrieve_job_draft_context, suggest_criteria, suggest_skills, text_key
 from ..database import get_db
 from ..job_availability import eligible_jobs
-from ..models import Company, CriterionSuggestionIndex, Job, uid
-from ..recommendations import job_embedding_text
+from ..models import Company, CriterionSuggestionIndex, Job, JobRecommendationVector, uid
+from ..recommendation_worker import embed_job_now
+from ..recommendations import MODEL as RECOMMENDATION_EMBEDDING_MODEL, job_embedding_text
 from ..presenters import company_data, job_card_data, job_data, paginate_jobs
 from ..schemas import (
     CriterionSuggestionInput, CriterionSuggestionResult, JobDraftInput, JobDraftResult, JobDraftSource, JobInput,
@@ -187,7 +188,7 @@ def assign_job(job, body):
 
 
 @router.post("/jobs", status_code=201)
-def create_job(body: JobInput, user=Depends(recruiter), db=Depends(get_db)):
+def create_job(body: JobInput, request: Request, background_tasks: BackgroundTasks, user=Depends(recruiter), db=Depends(get_db)):
     company = db.scalar(select(Company).where(Company.owner_id == user.id))
     if not company or not company.name:
         raise HTTPException(422, "Vui lòng cập nhật thông tin doanh nghiệp trước.")
@@ -195,11 +196,12 @@ def create_job(body: JobInput, user=Depends(recruiter), db=Depends(get_db)):
     assign_job(job, body)
     db.add(job)
     db.commit()
+    background_tasks.add_task(embed_job_now, request.app.state.sessions, request.app.state.criteria_embedder, job.id)
     return job_data(job, db)
 
 
 @router.put("/jobs/{job_id}")
-def update_job(job_id: str, body: JobInput, user=Depends(recruiter), db=Depends(get_db)):
+def update_job(job_id: str, body: JobInput, request: Request, background_tasks: BackgroundTasks, user=Depends(recruiter), db=Depends(get_db)):
     job = owned_job(db, job_id, user)
     previous = job_snapshot(job)
     previous_embedding_text = job_embedding_text(job)
@@ -209,7 +211,25 @@ def update_job(job_id: str, body: JobInput, user=Depends(recruiter), db=Depends(
     if previous != job_snapshot(job):
         job.revision += 1
     db.commit()
+    background_tasks.add_task(embed_job_now, request.app.state.sessions, request.app.state.criteria_embedder, job.id)
     return job_data(job, db)
+
+
+@router.get("/jobs/{job_id}/embedding")
+def get_job_embedding(job_id: str, user=Depends(recruiter), db=Depends(get_db)):
+    job = owned_job(db, job_id, user)
+    row = db.get(JobRecommendationVector, job.id)
+    if row is None:
+        return {"jobId": job.id, "status": "not_embedded", "dimension": 0}
+    stale = row.version != RECOMMENDATION_EMBEDDING_MODEL or row.source_key != job.recommendation_key
+    return {
+        "jobId": row.job_id,
+        "status": "stale" if stale else "ready",
+        "model": row.version,
+        "dimension": len(row.embedding) // 4,
+        "contentHash": row.content_hash,
+        "sourceKey": row.source_key,
+    }
 
 
 @router.post("/jobs/{job_id}/close")

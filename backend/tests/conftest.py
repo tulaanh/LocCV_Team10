@@ -22,7 +22,7 @@ def app(tmp_path):
             raise RuntimeError("Destructive fixture cleanup is restricted to localhost/loccv_test.")
     settings = Settings(database_url=database_url, worker_enabled=False, app_env="test", ai_interval=0, ai_timeout=0.1,
                         supabase_url="", supabase_anon_key="", supabase_service_role_key="",
-                        gemini_api_key="")
+                        gemini_api_key="", jina_api_key="")
     application = create_app(settings)
     if not database_url.startswith("sqlite"):
         Base.metadata.drop_all(application.state.engine)
